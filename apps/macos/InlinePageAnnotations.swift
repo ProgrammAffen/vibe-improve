@@ -57,14 +57,21 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
     struct Configuration: Equatable {
         let language: String
         var notes: [String: Note]
+        let canQuote: Bool
 
-        init(language: String, notes: [String: Note]) {
+        init(language: String, notes: [String: Note], canQuote: Bool = false) {
             self.language = language
             self.notes = notes
+            self.canQuote = canQuote
         }
 
         init?(_ value: [String: Any]) {
-            guard Set(value.keys) == ["id", "language", "notes"], let language = value["language"] as? String,
+            let flags: Set<String> = ["id", "language", "notes"]
+            guard Set(value.keys) == flags || Set(value.keys) == flags.union(["canQuote"]) else { return nil }
+            if let option = value["canQuote"] {
+                guard let boolean = option as? NSNumber, CFGetTypeID(boolean) == CFBooleanGetTypeID() else { return nil }
+            }
+            guard let language = value["language"] as? String,
                   ["zh-CN", "en"].contains(language), let list = value["notes"] as? [[String: Any]],
                   list.count <= 2_000 else { return nil }
             var notes: [String: Note] = [:]
@@ -75,7 +82,7 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
                 guard characters <= 2_097_152 else { return nil }
                 notes[note.id] = note
             }
-            self.init(language: language, notes: notes)
+            self.init(language: language, notes: notes, canQuote: value["canQuote"] as? Bool ?? false)
         }
     }
 
@@ -142,6 +149,7 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
     private let overlay = Overlay()
     private let underlines = CAShapeLayer()
     private let selectionButton = NSButton()
+    private let quoteButton = NSButton()
     private var markers: [String: NSButton] = [:]
     private var popover: NSPopover?
     private weak var editor: AnnotationEditor?
@@ -158,6 +166,8 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
         overlay.layer?.addSublayer(underlines)
         configureButton(selectionButton, action: #selector(addNote))
         overlay.addSubview(selectionButton)
+        configureButton(quoteButton, action: #selector(askAboutSelection))
+        overlay.addSubview(quoteButton)
     }
 
     func attach(to browser: WKWebView, container: NSView) {
@@ -222,6 +232,7 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
         guard visible, let geometry, browser.url.flatMap({ Self.documentAddress($0.absoluteString) }) == geometry.url else {
             underlines.path = nil
             selectionButton.isHidden = true
+            quoteButton.isHidden = true
             removeMarkers(except: [])
             return
         }
@@ -234,8 +245,15 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
                                width: $0.width * scaleX, height: $0.height * scaleY) }
         }
         var occupied: [CGRect] = []
-        place(selectionButton, rects: positions(geometry.selection?.1 ?? []),
+        let selectedRects = positions(geometry.selection?.1 ?? [])
+        place(selectionButton, rects: selectedRects,
               size: CGSize(width: configuration.language == "en" ? 82 : 70, height: 28), occupied: &occupied)
+        quoteButton.isHidden = true
+        if configuration.canQuote {
+            quoteButton.title = localized("提问", "Ask")
+            quoteButton.setAccessibilityLabel(localized("就选段提问", "Ask about selection"))
+            place(quoteButton, rects: selectedRects, size: CGSize(width: 53, height: 28), occupied: &occupied)
+        }
 
         let active = Set(geometry.markers.keys.filter { configuration.notes[$0]?.anchor.url == geometry.url })
         removeMarkers(except: active)
@@ -310,9 +328,19 @@ final class InlinePageAnnotations: NSObject, WKScriptMessageHandler {
 
     @objc private func addNote() { _ = begin() }
 
+    @objc private func askAboutSelection() {
+        guard configuration.canQuote, !quoteButton.isHidden, let anchor = selectedAnchor() else { return }
+        onAction(["action": "quote", "anchor": anchor.json])
+    }
+
+    func selectedAnchor() -> Anchor? {
+        guard visible, !selectionButton.isHidden || !quoteButton.isHidden, let anchor = geometry?.selection?.0,
+              browser?.url.flatMap({ Self.documentAddress($0.absoluteString) }) == anchor.url else { return nil }
+        return anchor
+    }
+
     func begin() -> Bool {
-        guard visible, !selectionButton.isHidden, let anchor = geometry?.selection?.0,
-              browser?.url.flatMap({ Self.documentAddress($0.absoluteString) }) == anchor.url else { return false }
+        guard let anchor = selectedAnchor() else { return false }
         let note = draft.flatMap { $0.anchor == anchor && configuration.notes[$0.id] == nil ? $0 : nil }
             ?? Note(id: UUID().uuidString.lowercased(), anchor: anchor, text: "")
         return open(note, from: selectionButton)

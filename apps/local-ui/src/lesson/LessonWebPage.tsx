@@ -1,8 +1,12 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {ExternalLink, LoaderCircle, RotateCw, StickyNote} from 'lucide-react';
+import {ExternalLink, LoaderCircle, MessageCircle, RotateCw, StickyNote} from 'lucide-react';
 import {translate, type Language} from '../i18n';
+import type {LessonSource} from './types';
 import {safeLink} from '../lesson-editor/import-content';
-import {readWebNoteRequest, webNotes, type WebAnnotations} from './web-notes';
+import {ReaderSizeButton, type ReaderFocusProps} from './LessonReaderTools';
+import {useReaderVisibility} from './useReaderVisibility';
+import './lesson-readers.css';
+import {readWebNoteRequest, readWebQuoteRequest, webSelectionSource, webNotes, type WebAnnotations} from './web-notes';
 
 type Rect = {x: number; y: number; width: number; height: number};
 type Edges = {left: number; top: number; right: number; bottom: number};
@@ -107,20 +111,22 @@ function nativeBrowser() {
   return window.vibeNative.projects;
 }
 
-export default function LessonWebPage({url, title, language, showOpenOriginal = true, annotations}: {
+export default function LessonWebPage({url, title, language, showOpenOriginal = true, annotations, expanded, onExpand, onQuote}: ReaderFocusProps & {
   url: string;
   title?: string;
   language: Language;
   showOpenOriginal?: boolean;
   annotations?: WebAnnotations;
+  onQuote?: (source: LessonSource) => void;
 }) {
   const t = (zh: string, en: string) => translate(language, zh, en);
   const address = safeLink(url);
   const native = nativeBrowser();
   const desktop = typeof window === 'undefined' ? undefined : window.vibeNative?.projects;
   const canAnnotate = !!(native && annotations && window.vibeNative?.inlineWebNotes === true);
-  const slot = useRef<HTMLDivElement>(null);
-  const session = useRef<{beginNote: () => void; syncNotes: () => void} | null>(null);
+  const canQuote = !!(native && onQuote && window.vibeNative?.inlineWebQuotes);
+  const {ref:slot,visited,activate}=useReaderVisibility(expanded);
+  const session = useRef<{beginNote: () => void; quoteSelection: () => void; syncNotes: () => void} | null>(null);
   const [state, setState] = useState<WebPageState>('loading');
   const [attempt, setAttempt] = useState(0);
   const [noteHint, setNoteHint] = useState(false);
@@ -128,12 +134,12 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
   const [originalError, setOriginalError] = useState<string | null>(null);
   const records = annotations?.records;
   const notes = useMemo(() => canAnnotate && records ? webNotes(records) : [], [canAnnotate, records]);
-  const noteProps = useRef({annotations, language, notes});
-  noteProps.current = {annotations, language, notes};
+  const noteProps = useRef({annotations, language, notes, onQuote});
+  noteProps.current = {annotations, language, notes, onQuote};
 
   useEffect(() => {
     const element = slot.current;
-    if (!element || !native || !address) return;
+    if (!visited || !element || !native || !address) return;
     const bridge = native;
     const id = crypto.randomUUID();
     let active = true;
@@ -151,17 +157,21 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
       if (value?.id === id && ['loading', 'ready', 'failed'].includes(value.state)) setState(value.state);
     }
     function syncNotes() {
-      if (!active || !registered || rejected || !canAnnotate || savingNote) return;
+      if (!active || !registered || rejected || !(canAnnotate || canQuote) || savingNote) return;
       const {language, notes} = noteProps.current;
       const key = JSON.stringify({language, notes});
       if (key === lastNotes) return;
       lastNotes = key;
-      void bridge.request('browser.inline.notes', {id, language, notes}).catch(() => {
+      void bridge.request('browser.inline.notes', {id, language, notes, ...(canQuote ? {canQuote: true} : {})}).catch(() => {
         if (lastNotes === key) lastNotes = '';
       });
     }
     async function onNote(event: Event) {
-      const request = readWebNoteRequest((event as CustomEvent).detail, id);
+      const detail = (event as CustomEvent).detail;
+      if (!active || rejected) return;
+      const selected = canQuote && readWebQuoteRequest(detail, id);
+      if (selected) { setNoteHint(false); noteProps.current.onQuote?.(selected); return; }
+      const request = readWebNoteRequest(detail, id);
       const commit = noteProps.current.annotations?.commit;
       if (!request || !commit || !active || rejected || savingNote) return;
       savingNote = true;
@@ -178,6 +188,14 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     }
     const page = {
       syncNotes,
+      async quoteSelection() {
+        if (!registered || rejected) return;
+        let source: LessonSource | undefined;
+        try {source = webSelectionSource(await bridge.request('browser.inline.selection', {id}));} catch { /* The tab may have closed. */ }
+        if (!active) return;
+        setNoteHint(!source);
+        if (source) noteProps.current.onQuote?.(source);
+      },
       beginNote() {
         if (!registered || rejected || savingNote) return;
         void bridge.request('browser.inline.note.begin', {id})
@@ -187,7 +205,7 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     };
     session.current = page;
     window.addEventListener(stateEvent, onState);
-    if (canAnnotate) window.addEventListener(noteEvent, onNote);
+    if (canAnnotate || canQuote) window.addEventListener(noteEvent, onNote);
     const unwatch = watchSlot(element, () => {
       if (!active || rejected || !element.isConnected) return;
       const geometry = readGeometry(element);
@@ -212,11 +230,11 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
       active = false;
       if (session.current === page) session.current = null;
       window.removeEventListener(stateEvent, onState);
-      if (canAnnotate) window.removeEventListener(noteEvent, onNote);
+      if (canAnnotate || canQuote) window.removeEventListener(noteEvent, onNote);
       unwatch();
       if (lastVisible) void native.request('browser.inline.remove', {id}).catch(() => {});
     };
-  }, [address, attempt, canAnnotate, native]);
+  }, [address, attempt, canAnnotate, canQuote, native, visited]);
 
   useEffect(() => {session.current?.syncNotes();}, [language, notes, noteVersion]);
 
@@ -238,7 +256,7 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     </>
   );
   if (!native) return original;
-  return <section className="notebook-web-page" aria-label={title || t('网页资料', 'Web resource')}>
+  return <section onFocusCapture={activate} className="notebook-web-page" data-expanded={!!expanded} aria-label={title || t('网页资料', 'Web resource')}>
     <div className="notebook-web-slot" ref={slot} data-state={state} aria-busy={state === 'loading'}>
       {state === 'loading' && <p className="notebook-loading" role="status"><LoaderCircle aria-hidden="true" />{t('正在加载网页…', 'Loading page…')}</p>}
       {state === 'failed' && <div className="notebook-web-failure">
@@ -248,12 +266,17 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
         </button>
       </div>}
     </div>
-    {canAnnotate && state === 'ready' && <div className="notebook-web-note-tools">
-      <button type="button" className="notebook-inline-action" onClick={() => session.current?.beginNote()}>
+    <div className="notebook-web-note-tools">
+      <ReaderSizeButton {...{language,expanded,onExpand}} />
+      {canQuote && state === 'ready' && <button type="button" className="notebook-inline-action"
+        onMouseDown={event => event.preventDefault()} onClick={() => session.current?.quoteSelection()}>
+        <MessageCircle aria-hidden="true" />{t('就选段提问', 'Ask about selection')}
+      </button>}
+      {canAnnotate && state === 'ready' && <button type="button" className="notebook-inline-action" onClick={() => session.current?.beginNote()}>
         <StickyNote aria-hidden="true" />{t('网页笔记', 'Page note')}
-      </button>
+      </button>}
       {noteHint && <small role="status">{t('先选中网页里的文字。', 'Select text on the page first.')}</small>}
-    </div>}
-    {showOpenOriginal && original}
+      {showOpenOriginal && original}
+    </div>
   </section>;
 }

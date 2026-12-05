@@ -127,6 +127,8 @@ final class InlineLessonBrowserController {
         return true
     }
 
+    func selection(_ id: String) -> [String: String]? { pages[id]?.annotations.selectedAnchor()?.json }
+
     func beginAnnotation(_ id: String) -> Bool { pages[id]?.annotations.begin() ?? false }
 
     func resolveAnnotation(_ value: [String: Any]) -> Bool {

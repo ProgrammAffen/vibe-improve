@@ -1,0 +1,768 @@
+/* The approved learning workbench: one quiet writing surface, a separate assistant,
+   and a restrained faceted header. Terrain overrides are color tokens only. */
+.notebook-page {
+  --nb-shell:#384927;
+  --nb-shell-deep:#2d3b21;
+  --nb-shell-light:#506139;
+  --nb-green:#596f36;
+  --nb-green-dark:#465b2a;
+  --nb-soft:#e6ecd9;
+  --nb-tint:#f1f4e8;
+  --nb-ground:#f3efdf;
+  --nb-paper:#fffdf5;
+  --nb-chat-paper:#f5f1e2;
+  --nb-material:#eee7d1;
+  --nb-material-head:#e8e1c3;
+  --nb-edge:#ddd6c4;
+  --nb-line-strong:#c8bfa9;
+  --nb-ink:#303924;
+  --nb-muted:#5b6749;
+  --nb-gold:#d3b572;
+  --nb-light-ink:#fffaf0;
+  --nb-danger:#994b3e;
+  --nb-note:color-mix(in srgb,var(--nb-material),var(--nb-paper) 45%);
+  --nb-gold-light:color-mix(in srgb,var(--nb-gold),#fffaf0 32%);
+  --nb-toolbar:color-mix(in srgb,var(--nb-material),var(--nb-paper) 50%);
+  --nb-dock:var(--nb-green-dark);
+  --nb-dock-light:var(--nb-green);
+  --nb-divider:var(--nb-line-strong);
+  --nb-plaque-ink:var(--nb-green-dark);
+  --nb-measure:820px;
+  --nb-gutter:clamp(24px,3.4vw,54px);
+  --nb-composer-height:140px;
+  --nb-font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --map-sheet:var(--nb-paper);
+  --map-ink:var(--nb-ink);
+  --map-rim:var(--nb-line-strong);
+  --map-accent:var(--nb-green);
+  display:flex;
+  flex-direction:column;
+  block-size:100dvh;
+  min-block-size:0;
+  min-inline-size:0;
+  gap:0;
+  padding:0;
+  overflow:hidden;
+  background:var(--nb-paper);
+  color:var(--nb-ink);
+  font:400 14px/1.55 var(--nb-font);
+  -webkit-font-smoothing:antialiased;
+}
+.notebook-page[data-lesson-theme="forest"] {
+  --nb-shell:#294237;--nb-shell-deep:#21372e;--nb-shell-light:#385447;
+  --nb-green:#486b4e;--nb-green-dark:#36553b;--nb-soft:#e5eddd;--nb-tint:#f0f4eb;
+  --nb-ground:#f1ede2;--nb-paper:#fdfbf5;--nb-chat-paper:#f5f2e8;
+  --nb-material:#f2ecda;--nb-material-head:#ede5ce;--nb-ink:#2d382f;--nb-muted:#646756;
+  --nb-gold:#daba7e;
+}
+.notebook-page[data-lesson-theme="snow"] {
+  --nb-shell:#365064;--nb-shell-deep:#2b4052;--nb-shell-light:#48647b;
+  --nb-green:#416e89;--nb-green-dark:#315970;--nb-soft:#e3edf3;--nb-tint:#edf4f8;
+  --nb-ground:#edf0ef;--nb-paper:#fcfdfb;--nb-chat-paper:#f0f4f4;
+  --nb-material:#e7edef;--nb-material-head:#dce6ec;--nb-edge:#cad6da;--nb-line-strong:#b6c7cf;
+  --nb-ink:#293c48;--nb-muted:#546873;--nb-gold:#b9cfdb;
+}
+.notebook-page[data-lesson-theme="ocean"] {
+  --nb-shell:#24505a;--nb-shell-deep:#1b3f4a;--nb-shell-light:#386975;
+  --nb-green:#347587;--nb-green-dark:#255e70;--nb-soft:#e0ecee;--nb-tint:#edf5f5;
+  --nb-ground:#e9efeb;--nb-paper:#fcfdf9;--nb-chat-paper:#edf3ef;
+  --nb-material:#e5eeea;--nb-material-head:#d9e6e1;--nb-edge:#cbd9d4;--nb-line-strong:#b8ccc6;
+  --nb-ink:#293f40;--nb-muted:#506968;--nb-gold:#b2d0c6;
+}
+.notebook-page[data-lesson-theme="desert"] {
+  --nb-shell:#6b4830;--nb-shell-deep:#563a27;--nb-shell-light:#8c6544;
+  --nb-green:#94602e;--nb-green-dark:#754922;--nb-soft:#f1e7d4;--nb-tint:#f9f1e3;
+  --nb-ground:#f1e7d7;--nb-paper:#fffaf0;--nb-chat-paper:#f7eddb;
+  --nb-material:#f2e3ca;--nb-material-head:#e9d5b5;--nb-edge:#dac7a8;--nb-line-strong:#cdb28b;
+  --nb-ink:#4a3829;--nb-muted:#72593e;--nb-gold:#e6c180;
+}
+.notebook-page[data-lesson-theme="river-valley"] {
+  --nb-shell:#315147;--nb-shell-deep:#28433c;--nb-shell-light:#476e60;
+  --nb-green:#447a5b;--nb-green-dark:#326244;--nb-soft:#e0eee2;--nb-tint:#eff6ed;
+  --nb-ground:#eaf0e4;--nb-paper:#fbfdf5;--nb-chat-paper:#f0f4e9;
+  --nb-material:#e5ebd8;--nb-material-head:#dce7d0;--nb-edge:#cdd9c1;--nb-line-strong:#b9c8ac;
+  --nb-ink:#2b3c31;--nb-muted:#576a55;--nb-gold:#b6cd91;
+}
+.notebook-page[data-lesson-theme="volcanic-belt"] {
+  --nb-shell:#603a34;--nb-shell-deep:#4c2926;--nb-shell-light:#754943;
+  --nb-green:#9a5748;--nb-green-dark:#814638;--nb-soft:#f1e4dc;--nb-tint:#f8eee7;
+  --nb-ground:#eee5dc;--nb-paper:#fffaf5;--nb-chat-paper:#f5ebe2;
+  --nb-material:#efe1d2;--nb-material-head:#e7d4c2;--nb-edge:#dbc5b2;--nb-line-strong:#ccaf96;
+  --nb-ink:#47322e;--nb-muted:#75564e;--nb-gold:#e1b28b;
+}
+.notebook-page[data-lesson-theme="yardang"] {
+  --nb-shell:#614a3b;--nb-shell-deep:#4d382e;--nb-shell-light:#7e6552;
+  --nb-green:#86674b;--nb-green-dark:#6d5036;--nb-soft:#efe5d8;--nb-tint:#f6efe5;
+  --nb-ground:#f0e9df;--nb-paper:#fffcf7;--nb-chat-paper:#f5eee4;
+  --nb-material:#ede2d3;--nb-material-head:#e4d6c3;--nb-edge:#d9c7b3;--nb-line-strong:#c7b29a;
+  --nb-ink:#49382d;--nb-muted:#6c5a46;--nb-gold:#e0be91;
+}
+.notebook-page[data-lesson-theme="cavern"] {
+  --nb-shell:#444558;--nb-shell-deep:#343645;--nb-shell-light:#59596c;
+  --nb-green:#686581;--nb-green-dark:#514d6b;--nb-soft:#e9e6ee;--nb-tint:#f3f1f7;
+  --nb-ground:#eeecef;--nb-paper:#fcfafc;--nb-chat-paper:#f2f0f4;
+  --nb-material:#e9e5ec;--nb-material-head:#ded9e5;--nb-edge:#d3cbd9;--nb-line-strong:#bfb5c9;
+  --nb-ink:#393545;--nb-muted:#635c70;--nb-gold:#c9b9d3;
+}
+.notebook-page [hidden] {display:none!important}
+.notebook-page :is(button,input,textarea,select) {font-family:inherit;color:inherit}
+.notebook-page button {cursor:pointer}
+.notebook-page button:disabled {cursor:default;opacity:.48}
+.notebook-page :is(button,a,summary):focus-visible {
+  outline:0;
+  box-shadow:inset 0 0 0 2px var(--nb-green);
+  text-decoration:none;
+}
+.notebook-page :is(input,textarea):focus-visible {outline:0}
+.notebook-page ::selection {background:var(--nb-soft);color:var(--nb-ink)}
+.notebook-page :is(.notebook-scroll,.notebook-chat-scroll,.notebook-note-desk,.notebook-pdf-scroll,.notebook-transcript-lines) {
+  scrollbar-color:color-mix(in srgb,var(--nb-green),transparent 65%) transparent;
+  scrollbar-width:thin;
+  overscroll-behavior:contain;
+}
+.notebook-page :is(.notebook-inline-action,.notebook-cell-actions,.notebook-chat-context,.notebook-chat-heading,.notebook-header,.notebook-composer-actions) svg {
+  flex:none;inline-size:16px;block-size:16px;
+}
+.notebook-page .notebook-inline-action {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-height:32px;
+  max-width:100%;
+  padding:5px 8px;
+  border:0;
+  border-radius:5px;
+  background:transparent;
+  color:var(--nb-green-dark);
+  font-size:12px;
+  font-weight:550;
+  line-height:1.4;
+}
+.notebook-page .notebook-inline-action:not(:disabled):hover {background:var(--nb-soft)}
+.notebook-page .notebook-muted {font-size:13px;color:var(--nb-muted)}
+.notebook-loading {display:flex;align-items:center;gap:7px;color:var(--nb-muted);font-size:13px;line-height:1.5}
+.notebook-loading svg,.notebook-spinner {animation:notebook-spin 1s linear infinite;flex:none;width:16px;height:16px}
+@keyframes notebook-spin {to{transform:rotate(360deg)}}
+
+/* Navigation chrome. The only prominent action is finishing the lesson. */
+.notebook-header {
+  display:grid;
+  flex:0 0 auto;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(max-content,1fr);
+  align-items:center;
+  min-height:68px;
+  gap:12px;
+  padding:0 23px;
+  color:var(--nb-light-ink);
+  background:linear-gradient(153deg,transparent 0 71%,var(--nb-shell-light) 71% 83%,transparent 83%),
+             linear-gradient(25deg,var(--nb-shell-deep) 0 11%,transparent 11%),var(--nb-shell);
+  border-bottom:3px solid color-mix(in srgb,var(--nb-gold),var(--nb-shell) 40%);
+}
+.notebook-navigation {display:flex;align-items:center;gap:10px;min-width:0}
+.notebook-home,.notebook-map-back {
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-height:34px;gap:7px;padding:0 8px;
+  border:0;border-radius:5px;background:transparent;
+  color:var(--nb-light-ink);font-size:13px;font-weight:600;white-space:nowrap;
+}
+.notebook-home {width:34px;padding:0;border:1px solid #ffffff35}
+.notebook-header button:not(:disabled):is(.notebook-home,.notebook-map-back):hover {background:#ffffff18}
+.notebook-chapter-path {
+  display:flex;align-items:center;gap:7px;min-width:0;
+  border-left:1px solid #ffffff30;padding-left:11px;color:var(--nb-light-ink);
+  font-size:12px;font-weight:400;
+}
+.notebook-chapter-path span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notebook-chapter-path svg {width:13px;height:13px}
+.notebook-chapter-path b {color:var(--nb-gold-light);font-weight:650;font-variant-numeric:tabular-nums;flex:none}
+.notebook-heading {text-align:center;min-width:0}
+.notebook-heading h1 {margin:0;color:var(--nb-light-ink);font-size:20px;line-height:1.35;font-weight:650;letter-spacing:-.018em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.notebook-lesson-meta {display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px;color:color-mix(in srgb,var(--nb-light-ink),transparent 14%);font-size:12px;line-height:1.2;white-space:nowrap}
+.notebook-lesson-meta svg {width:13px;height:13px;margin-left:4px}
+.notebook-save {display:flex;align-items:center;justify-content:flex-end;gap:9px;min-width:0}
+.notebook-save-state {display:flex;align-items:center;gap:5px;color:color-mix(in srgb,var(--nb-light-ink),transparent 9%);font-size:12px;min-width:0;white-space:nowrap}
+.notebook-save-state > span {max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.notebook-save-state svg {color:var(--nb-gold-light);width:14px;height:14px}
+.notebook-save-state:not(:has(svg))::before {content:"";inline-size:7px;block-size:7px;flex:none;border-radius:50%;background:var(--nb-gold-light)}
+.notebook-header .game-button.game-button {
+  --button-rest-ink:var(--nb-light-ink);
+  --button-engaged-ink:var(--nb-light-ink);
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;
+  min-width:0;min-height:36px;height:36px;padding:0 13px;border:1px solid #ffffff40;border-radius:5px;
+  background:#ffffff0d;color:var(--nb-light-ink);font-size:13px;font-weight:650;line-height:1.3;transform:none;filter:none;
+}
+.notebook-header .game-button.game-button .game-button-art {display:none}
+.notebook-header .game-button.game-button .game-button-leading-icon {position:static;inset:auto;transform:none;display:grid;place-items:center;width:auto;height:auto;flex:none}
+.notebook-header .game-button.game-button .game-button-label {line-height:1.3;white-space:nowrap;font-size:inherit}
+.notebook-header .game-button.game-button:not(:disabled):hover {background:#ffffff1f;color:var(--nb-light-ink);transform:none}
+.notebook-header .game-button.game-button.notebook-finish-button {
+  --button-rest-ink:var(--nb-shell-deep);--button-engaged-ink:var(--nb-shell-deep);
+  border:0;border-radius:0;color:var(--nb-shell-deep);padding-inline:15px;
+  background:linear-gradient(153deg,transparent 0 69%,#fffaf035 69% 83%,transparent 83%),var(--nb-gold);
+  clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);
+  box-shadow:inset 0 2px 0 #fff6d6a8,inset 0 -3px 0 #30291d30;
+}
+.notebook-header .game-button.game-button.notebook-finish-button:not(:disabled):hover {background:var(--nb-gold-light);color:var(--nb-shell-deep)}
+.notebook-header :is(button,.game-button.game-button):focus-visible {box-shadow:inset 0 0 0 2px var(--nb-gold-light)}
+.notebook-header .notebook-finish-button.game-button:focus-visible {box-shadow:inset 0 0 0 2px var(--nb-shell-deep)}
+.notebook-header .notebook-error {color:#ffe2d8!important}
+
+/* Independent panes; the assistant is never hidden just because the window narrows. */
+.notebook-layout {
+  --nb-chat-width:28%;
+  display:grid;
+  position:relative;
+  flex:1 1 0;
+  min-height:0;
+  min-width:0;
+  grid-template-columns:minmax(0,1fr) 5px minmax(min(285px,38vw),var(--nb-chat-width));
+  grid-template-rows:minmax(0,1fr);
+}
+.notebook-layout[data-resizing] {user-select:none;cursor:col-resize}
+.notebook-layout[data-chat-hidden],.notebook-layout[data-quiz-open] {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.notebook-divider {cursor:col-resize;touch-action:none;background:var(--nb-edge);border-left:1px solid var(--nb-line-strong)}
+.notebook-divider:is(:hover,:focus-visible),.notebook-layout[data-resizing] .notebook-divider {outline:0;background:var(--nb-green)}
+.notebook-paper,.notebook-chat {
+  display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;
+}
+.notebook-paper {background:var(--nb-paper);container:workbench-paper / inline-size}
+.notebook-chat {background:var(--nb-chat-paper);container:workbench-assistant / inline-size}
+
+/* Use the same keyboard-operable GameSelect everywhere; this surface uses
+   its restrained themed plate rather than the oversized menu artwork. */
+.notebook-page .game-select {
+  --game-select-paper:var(--nb-paper);
+  --game-select-ink:var(--nb-ink);
+  --game-select-edge:var(--nb-line-strong);
+  --game-select-hover:var(--nb-soft);
+  --game-select-selected:var(--nb-tint);
+  --game-select-accent:var(--nb-green-dark);
+  font-size:13px;
+}
+.notebook-page .game-select .game-select-trigger {
+  display:flex;gap:5px;min-width:0;min-height:32px;height:32px;
+  border:1px solid var(--nb-line-strong);border-radius:5px;
+  padding:0 8px;
+  background:linear-gradient(135deg,var(--nb-note) 0 9%,transparent 9% 94%,var(--nb-note) 94%),var(--nb-paper);
+  color:var(--nb-green-dark);font-size:12px;font-weight:600;
+}
+.notebook-page .game-select .game-button-art {display:none}
+.notebook-page .game-select-leading {display:inline-grid;place-items:center;flex:none}
+.notebook-page .game-select-leading svg,.notebook-page .game-select-trigger > svg {width:14px;height:14px;flex:none}
+.notebook-page .game-select .game-select-trigger:not(:disabled):is(:hover,[aria-expanded="true"]) {background:var(--nb-soft)}
+.notebook-page .game-select .game-select-trigger:focus-visible {box-shadow:inset 0 0 0 2px var(--nb-green)}
+.notebook-toolbar {
+  height:52px;min-height:52px;flex:none;display:flex;align-items:center;
+  gap:5px;padding:0 clamp(10px,1.55vw,23px);
+  border-bottom:1px solid var(--nb-edge);
+  background:var(--nb-toolbar);
+}
+.notebook-toolbar .notebook-insert-control {flex:0 0 auto;width:124px;margin-right:5px}
+.notebook-toolbar .notebook-insert-control .game-select-trigger {background:var(--nb-soft);border-color:color-mix(in srgb,var(--nb-green),var(--nb-edge) 76%)}
+.notebook-toolbar .lesson-rich-toolbar {flex:1 1 0;gap:3px;min-width:0;padding:0;border:0;box-shadow:none;background:none;color:var(--nb-green-dark)}
+.notebook-toolbar .lesson-rich-toolbar .lesson-rich-heading {flex-basis:82px;width:82px;min-width:0}
+.notebook-toolbar .lesson-rich-toolbar .lesson-rich-more {flex-basis:67px;width:67px;}
+.notebook-toolbar .lesson-rich-tool-group {gap:1px;padding-right:5px;border-color:var(--nb-edge)}
+.notebook-toolbar .lesson-rich-tool {width:28px;height:32px;flex-basis:28px;padding:5px;outline:0}
+.notebook-toolbar .lesson-rich-tool svg {width:17px;height:17px;stroke-width:1.8}
+.notebook-toolbar .lesson-rich-tool:not(:disabled):is(:hover,:focus-visible) {background:var(--nb-soft);color:var(--nb-green-dark)}
+.notebook-toolbar .lesson-rich-tool[aria-pressed="true"] {background:var(--nb-green-dark);color:var(--nb-light-ink)}
+.notebook-toolbar .lesson-rich-tool:focus-visible {box-shadow:inset 0 0 0 2px var(--nb-green)}
+.notebook-toolbar > .notebook-inline-action {flex:none;height:32px;width:30px;padding:5px}
+@container rich-toolbar (min-width:565px) {
+  .notebook-toolbar .lesson-rich-toolbar .lesson-rich-overflowable {display:inline-flex}
+  .notebook-toolbar .lesson-rich-toolbar .lesson-rich-more {display:none}
+}
+@container rich-toolbar (max-width:230px) {
+  .notebook-toolbar .lesson-rich-toolbar :is(.lesson-rich-heading,.lesson-rich-more) {flex:1 1 0;width:auto;min-width:0}
+  .notebook-toolbar .lesson-rich-toolbar .game-select-trigger {padding-inline:5px}
+}
+
+/* Continuous paper, with space around each semantic media widget. */
+.notebook-scroll {
+  display:flex;flex-direction:column;flex:1 1 0;min-height:0;
+  overflow:auto;scrollbar-gutter:stable;
+  padding:34px 0 0;
+  scroll-padding-block:24px;
+}
+.notebook-scroll > :is(.notebook-goals,.notebook-alert,.notebook-loading) {
+  width:calc(100% - 2 * var(--nb-gutter));
+  max-width:var(--nb-measure);flex:none;margin-inline:auto;
+}
+.notebook-goals {
+  border:1px solid color-mix(in srgb,var(--nb-green),transparent 73%);
+  background:var(--nb-tint);border-radius:7px;overflow:hidden;
+  margin-block:0 24px;
+}
+.notebook-goals summary {
+  display:flex;align-items:center;gap:9px;min-height:45px;list-style:none;cursor:pointer;
+  padding:10px 15px;color:var(--nb-green-dark);font-size:13px;font-weight:650;
+}
+.notebook-goals summary::-webkit-details-marker {display:none}
+.notebook-goals summary:hover {background:var(--nb-soft)}
+.notebook-goals summary > span {display:flex;align-items:center;gap:8px;min-width:0}
+.notebook-goals summary > span:first-child {flex:1}
+.notebook-goals summary > span:nth-child(2) {white-space:nowrap;font-size:12px;color:var(--nb-muted);font-weight:500}
+.notebook-goals summary svg {width:15px;height:15px;flex:none}
+.notebook-goals[open] summary > svg {transform:rotate(180deg)}
+.notebook-goals-body {padding:11px 16px 13px;border-top:1px solid color-mix(in srgb,var(--nb-green),transparent 84%);font-size:14px;line-height:1.7;color:var(--nb-ink);font-weight:400}
+.notebook-goals-body :is(ul,ol) {margin:0;padding-left:20px}
+.notebook-goals-body ol {margin-top:8px}
+.notebook-goals-body li + li {margin-top:4px}
+.notebook-goals-body .notebook-legacy-followup {margin-top:12px;padding-top:8px;border-top:1px solid var(--nb-edge)}
+.notebook-goals-body .notebook-legacy-followup summary {min-height:32px;padding:5px 0}
+.notebook-goals-body .notebook-legacy-followup p {white-space:pre-wrap;overflow-wrap:anywhere}
+.notebook-goals-body .lesson-assessment-answer {border-color:var(--nb-edge)}
+.notebook-page .continuous-lesson-editor {
+  flex:1 0 auto;
+  min-height:0;
+  padding:0 var(--nb-gutter) min(12vh,90px);
+  gap:22px;
+}
+.notebook-page .continuous-lesson-block {max-width:var(--nb-measure);flex:none}
+.notebook-page .continuous-prose .lesson-rich-content {padding:0;min-height:1.8em;caret-color:var(--nb-green-dark)}
+.notebook-page .lesson-rich-editor {font:400 15px/1.75 var(--nb-font);color:var(--nb-ink)}
+.notebook-page .lesson-rich-content {
+  font-family:var(--nb-font);font-weight:400;line-height:inherit;
+  caret-color:var(--nb-green-dark);background:transparent;overflow-wrap:anywhere;
+}
+.notebook-page .lesson-rich-content[contenteditable=true]:focus-visible {box-shadow:none}
+.notebook-page .lesson-rich-content :is(h1,h2,h3) {color:var(--nb-ink);line-height:1.35;letter-spacing:-.012em;font-weight:650}
+.notebook-page .continuous-prose .lesson-rich-content h1 {font-size:25px}
+.notebook-page .continuous-prose .lesson-rich-content h2 {font-size:22px}
+.notebook-page .continuous-prose .lesson-rich-content h3 {font-size:18px}
+.notebook-page .lesson-rich-content a {color:var(--nb-green-dark)}
+.notebook-page .lesson-rich-content blockquote {color:var(--nb-muted);background:var(--nb-tint);border-color:var(--nb-green)}
+.notebook-page .lesson-rich-content :is(pre,code) {background:var(--nb-tint);color:var(--nb-ink)}
+.notebook-page .lesson-rich-content pre code {background:none}
+.notebook-page .lesson-rich-content hr {border-color:var(--nb-edge)}
+.notebook-page .lesson-rich-quote {background:var(--nb-soft);color:var(--nb-green-dark);margin-inline-end:0}
+.notebook-page .continuous-text-heading {font-size:14px;color:var(--nb-green-dark);margin-bottom:6px}
+
+/* Material header, content, associated notes and threads form one object. */
+.notebook-cell {
+  border:1px solid var(--nb-line-strong);border-radius:8px;background:var(--nb-paper);
+  min-width:0;overflow:hidden;
+}
+.notebook-cell-header {
+  display:flex;align-items:center;gap:10px;padding:11px 13px;min-height:56px;
+  background:linear-gradient(142deg,transparent 0 89%,color-mix(in srgb,var(--nb-material-head),transparent 26%) 89% 94%,transparent 94%),var(--nb-material);
+  border-bottom:1px solid var(--nb-edge);
+}
+.notebook-cell-kind {
+  display:grid;place-items:center;width:35px;height:35px;flex:none;
+  background:color-mix(in srgb,var(--nb-soft),var(--nb-paper) 20%);
+  color:var(--nb-green-dark);
+  clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+}
+.notebook-cell-kind[draggable=true] {cursor:grab}
+.notebook-cell-kind svg {width:18px;height:18px}
+.notebook-material-label {display:flex;flex-direction:column;align-items:stretch;gap:2px;flex:1;min-width:0}
+.notebook-cell-title {
+  width:100%;min-width:0;border:0;padding:1px 0;margin:0;background:none;color:var(--nb-ink);
+  font:650 14px/1.3 var(--nb-font);text-overflow:ellipsis;
+}
+.notebook-cell-title::placeholder {color:var(--nb-muted)}
+.notebook-cell-title:is(:hover,:focus) {background:color-mix(in srgb,var(--nb-paper),transparent 35%);border-radius:3px}
+.notebook-cell-title:focus-visible {box-shadow:inset 0 -2px var(--nb-green)}
+.notebook-material-type {font-size:12px;line-height:1.3;color:var(--nb-muted);font-weight:400}
+.notebook-cell-actions {display:flex;align-items:center;gap:3px;flex:none}
+.notebook-cell-actions > button,.notebook-page .notebook-material-menu .game-select-trigger {
+  display:grid;place-items:center;width:30px;height:32px;min-width:30px;min-height:32px;
+  padding:5px;background:transparent;border:0;border-radius:5px;color:var(--nb-green-dark);
+}
+.notebook-cell-actions > button:not(:disabled):hover,.notebook-page .notebook-material-menu .game-select-trigger:not(:disabled):hover {background:var(--nb-soft)}
+.notebook-page .notebook-material-menu .game-select-trigger > :is(.game-select-value,svg) {display:none}
+.notebook-page .notebook-material-menu .game-select-leading {display:grid}
+.notebook-cell-content {padding:13px;min-width:0}
+.notebook-cell-content .notebook-resource-preview,.notebook-cell-content .notebook-gallery {padding:0}
+.notebook-cell-footer {
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:7px 11px;
+  background:var(--nb-tint);border-top:1px solid var(--nb-edge);color:var(--nb-green-dark);
+}
+.notebook-cell-footer button {
+  display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 8px;
+  border:0;border-radius:5px;background:transparent;font-size:12px;font-weight:550;
+}
+.notebook-cell-footer button:hover {background:var(--nb-soft)}
+.notebook-cell-footer svg {width:15px;height:15px;flex:none}
+.notebook-cell-footer small {font-size:11px;margin-inline-start:auto;color:var(--nb-muted)}
+.notebook-records:empty,.continuous-text-records:empty {display:none}
+.notebook-record {min-width:0;border-top:1px solid var(--nb-edge);background:var(--nb-note)}
+.notebook-record-toggle {
+  width:100%;display:flex;align-items:center;gap:9px;text-align:start;min-height:40px;
+  border:0;padding:9px 13px;background:none;font-size:13px;color:var(--nb-ink);
+}
+.notebook-record-toggle:hover {background:var(--nb-soft)}
+.notebook-record-toggle > svg {width:15px;height:15px;flex:none;color:var(--nb-green)}
+.notebook-record-label {flex:1;min-width:0}
+.notebook-record-label > :is(strong,small) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notebook-record-label strong {font-weight:600}
+.notebook-record-toggle small {font-size:11px;color:var(--nb-muted);font-weight:400}
+.notebook-record-location {white-space:nowrap;flex:none}
+.notebook-record-body {padding:12px 16px 14px;background:var(--nb-paper);border-top:1px solid var(--nb-edge);min-width:0}
+.notebook-record-body blockquote,.notebook-chat-source,.notebook-note-desk blockquote,.notebook-side-note blockquote {
+  background:var(--nb-tint);border:1px solid var(--nb-edge);border-radius:5px;
+  padding:9px 11px;margin:0 0 10px;color:var(--nb-muted);font-size:12px;line-height:1.65;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:110px;overflow:auto;
+}
+.notebook-record-body .lesson-rich-content {padding:0}
+.notebook-note-preview {max-height:150px;overflow:hidden;margin-bottom:5px}
+.notebook-thread-preview {max-height:235px;overflow:auto;overscroll-behavior:contain}
+.notebook-inline-message {padding:8px 0;border-bottom:1px solid var(--nb-edge)}
+.notebook-inline-message > small {color:var(--nb-muted)}
+.notebook-inline-message .lesson-rich-editor,.notebook-record-body .lesson-rich-editor {font-size:14px}
+.notebook-reference {
+  display:inline-flex;align-items:center;gap:5px;background:var(--nb-tint);color:var(--nb-green-dark);
+  border:1px solid var(--nb-edge);border-radius:4px;padding:4px 7px;font-size:11px;
+  max-width:100%;overflow-wrap:anywhere;
+}
+.notebook-reference svg {width:12px;height:12px;flex:none}
+.notebook-record-body .notebook-reference {margin:0 6px 6px 0}
+
+/* Native media stays its own color; only reading chrome takes the terrain palette. */
+.notebook-resource-preview {min-width:0;padding:0}
+.notebook-resource-preview :is(video,audio) {width:100%;display:block}
+.notebook-resource-preview video {max-height:60dvh;border-radius:5px;background:#252b28}
+.notebook-resource-preview audio {min-height:44px;margin:12px 0}
+.notebook-image {display:block;margin:auto;max-width:100%;max-height:65dvh;object-fit:contain}
+.notebook-resource-preview a {color:var(--nb-green-dark);overflow-wrap:anywhere}
+.notebook-source-tools {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 0 9px;font-size:12px;color:var(--nb-muted)}
+.notebook-source-tools button,.notebook-source-tools input {
+  display:inline-flex;align-items:center;gap:5px;min-height:29px;padding:4px 7px;
+  background:var(--nb-paper);border:1px solid var(--nb-line-strong);border-radius:4px;
+  color:var(--nb-green-dark);font-size:12px;line-height:1.4;
+}
+.notebook-source-tools button:not(:disabled):hover {background:var(--nb-soft)}
+.notebook-source-tools svg {width:15px;height:15px;flex:none}
+.notebook-source-tools input {width:45px;text-align:center;color:var(--nb-ink);font-variant-numeric:tabular-nums}
+.notebook-source-tools input:focus-visible {box-shadow:inset 0 0 0 1px var(--nb-green)}
+.notebook-page .notebook-reader-pdf .notebook-pdf-scroll {
+  background:var(--nb-ground);border:1px solid var(--nb-edge);border-radius:6px;padding:13px;
+}
+.notebook-pdf-page {position:relative;inline-size:fit-content;margin:auto}
+.notebook-page .notebook-pdf-page .textLayer {inset:0;opacity:1}
+.notebook-web-page {min-width:0}
+.notebook-web-slot {
+  display:grid;place-items:center;min-width:0;height:clamp(250px,56dvh,620px);
+  background:var(--nb-ground);border:1px solid var(--nb-edge);border-radius:5px;
+  overflow:hidden;margin-bottom:7px;
+}
+.notebook-web-slot[data-state=ready] {background:white}
+.notebook-web-failure {display:grid;justify-items:center;gap:7px;padding:12px;text-align:center}
+.notebook-web-note-tools {display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--nb-muted)}
+.notebook-web-original {width:fit-content;max-width:100%;overflow-wrap:anywhere}
+.notebook-plain {
+  font:400 14px/1.72 var(--nb-font);color:var(--nb-ink);white-space:pre-wrap;overflow-wrap:anywhere;
+  max-height:65dvh;overflow:auto;padding:14px;border:1px solid var(--nb-edge);border-radius:5px;background:var(--nb-tint);
+}
+.notebook-page .notebook-gallery-frame,.notebook-page .notebook-image-frame {background:var(--nb-ground);border:1px solid var(--nb-edge)}
+.notebook-page .notebook-gallery[data-expanded=false] .notebook-gallery-frame {height:clamp(180px,32dvh,285px)}
+.notebook-page .notebook-gallery-frame > button,.notebook-page .notebook-gallery-thumbs button {background:var(--nb-paper);color:var(--nb-green-dark);border-color:var(--nb-line-strong)}
+.notebook-page .notebook-gallery-thumbs button[aria-pressed=true] {border-color:var(--nb-green);box-shadow:inset 0 0 0 1px var(--nb-green)}
+.notebook-page .notebook-gallery-caption {color:var(--nb-muted);font-size:12px}
+.notebook-page .notebook-gallery-thumbs {justify-content:safe center;gap:8px}
+.notebook-page .notebook-gallery-thumbs button {width:62px;height:43px}
+.notebook-page .notebook-gallery-frame > button {box-shadow:0 2px 8px #0002}
+.notebook-page .notebook-transcript {background:var(--nb-tint)}
+.notebook-page .notebook-transcript-toggle {justify-content:flex-start}
+.notebook-scroll--focus {padding:22px clamp(14px,2.8vw,40px) 35px}
+.notebook-reader-nav {width:100%;max-width:1040px;margin:0 auto 16px;flex:none}
+.notebook-reader-crumb {display:flex;align-items:center;gap:6px;color:var(--nb-muted);font-size:12px}
+.notebook-reader-crumb > svg {width:13px;height:13px}
+.notebook-reader-crumb > button {padding-left:0}
+.notebook-reader-title {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:7px}
+.notebook-reader-title h2 {font-size:23px;line-height:1.35;font-weight:650;letter-spacing:-.015em;min-width:0;overflow-wrap:anywhere}
+.notebook-reader-title > div {display:flex;gap:3px;flex-wrap:wrap;flex:none}
+.notebook-scroll--focus .continuous-lesson-editor {padding:0;gap:0;flex:1 0 auto}
+.notebook-scroll--focus .continuous-lesson-block {max-width:1040px!important}
+.notebook-scroll--focus .notebook-cell {border-color:var(--nb-edge);background:var(--nb-paper)}
+.notebook-scroll--focus .notebook-cell-header {display:none}
+.notebook-scroll--focus .notebook-cell-content {padding:10px}
+.notebook-scroll--focus .notebook-reader-pdf .notebook-pdf-scroll,.notebook-scroll--focus .notebook-web-slot {height:clamp(260px,calc(100dvh - 205px),920px);max-height:none}
+
+/* Assistant: tabs, one reference bar, scrolling conversation, fixed composer. */
+.notebook-chat-heading {
+  display:flex;align-items:center;gap:5px;height:52px;flex:none;padding:0 12px;
+  background:color-mix(in srgb,var(--nb-material),var(--nb-chat-paper) 45%);
+  border-bottom:1px solid var(--nb-edge);
+}
+.notebook-chat-heading > button {
+  display:grid;place-items:center;width:28px;height:32px;flex:none;padding:5px;border:0;border-radius:5px;background:transparent;color:var(--nb-green-dark);
+}
+.notebook-chat-heading > button:hover {background:var(--nb-soft)}
+.notebook-chat-tabs {display:flex;align-items:stretch;gap:6px;flex:1;min-width:0;height:100%}
+.notebook-chat-tabs button {
+  display:flex;align-items:center;justify-content:center;gap:6px;flex:1;min-width:0;
+  border:0;border-bottom:3px solid transparent;background:none;color:var(--nb-muted);
+  padding:0 4px;font-size:13px;font-weight:600;white-space:nowrap;
+}
+.notebook-chat-tabs button[aria-selected=true] {background:var(--nb-soft);border-bottom-color:var(--nb-green);color:var(--nb-green-dark)}
+.notebook-chat-tabs button:not([aria-selected=true]):hover {background:var(--nb-tint);color:var(--nb-green-dark)}
+.notebook-chat-tabs small {padding:1px 5px;background:var(--nb-soft);color:var(--nb-green-dark);border-radius:4px;font-size:11px;font-variant-numeric:tabular-nums;font-weight:550}
+.notebook-agent-settings {
+  display:grid;gap:10px;flex:none;padding:12px 14px;border-bottom:1px solid var(--nb-edge);
+  background:var(--nb-note);font-size:12px;max-height:min(35dvh,245px);overflow:auto;
+}
+.notebook-agent-settings .planning-model-controls {gap:8px}
+.notebook-agent-settings .planning-dropdown-label {font-size:12px;color:var(--nb-muted)}
+.notebook-agent-settings .planning-dropdown-trigger {min-height:32px}
+.notebook-chat-panel {display:flex;flex-direction:column;min-width:0;min-height:0;flex:1;position:relative}
+.notebook-chat-context {
+  flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  min-width:0;min-height:56px;padding:10px 14px;border-bottom:1px solid var(--nb-edge);
+  color:var(--nb-muted);font-size:12px;
+}
+.notebook-context-main {display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.notebook-context-icon {width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:5px;background:var(--nb-soft);color:var(--nb-green-dark)}
+.notebook-context-icon svg {width:16px;height:16px}
+.notebook-context-main > span:last-child {display:grid;gap:1px;min-width:0}
+.notebook-context-main :is(strong,small) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notebook-context-main strong,.notebook-chat-context > strong {font-size:13px;color:var(--nb-ink);font-weight:650}
+.notebook-context-main small {font-size:11px;color:var(--nb-muted);font-weight:400}
+.notebook-chat-context > button {display:inline-flex;align-items:center;gap:4px;flex:none;padding:5px 4px;background:none;border:0;border-radius:5px;color:var(--nb-green-dark);font-size:12px;font-weight:550;white-space:nowrap;min-height:30px}
+.notebook-chat-context > button:hover:not(:disabled) {background:var(--nb-soft)}
+.notebook-chat-context > button svg {width:14px;height:14px}
+.notebook-chat-scroll {flex:1 1 0;min-height:0;min-width:0;overflow:auto;scrollbar-gutter:stable;padding:16px 15px 12px}
+.notebook-chat-content {gap:16px}
+.notebook-chat-content > * {min-width:0}
+.notebook-chat-message {min-width:0;overflow-wrap:anywhere}
+.notebook-message-meta {display:flex;align-items:center;gap:7px;font-size:12px;color:var(--nb-muted);margin-bottom:6px;line-height:1.4}
+.notebook-agent-mark {width:23px;height:23px;display:grid;place-items:center;flex:none;background:var(--nb-soft);color:var(--nb-green-dark);border-radius:5px}
+.notebook-agent-mark svg {width:15px;height:15px}
+.notebook-chat-message.is-assistant .notebook-message-meta {color:var(--nb-green-dark);font-weight:650}
+.notebook-chat-message.is-user {margin-inline-start:16px;background:var(--nb-soft);border-radius:8px 8px 2px 8px;padding:10px 12px}
+.notebook-page .notebook-chat-message .lesson-rich-editor {font-size:14px;line-height:1.72;background:transparent}
+.notebook-page .notebook-chat-message.is-user .lesson-rich-editor {font-size:13px;line-height:1.72}
+.notebook-chat-message .lesson-rich-content {padding:0;min-height:0;background:none}
+.notebook-chat-message .lesson-rich-content p {margin:0 0 8px}
+.notebook-chat-message .lesson-rich-content > :last-child {margin-bottom:0}
+.notebook-message-actions {display:flex;align-items:center;gap:3px;margin-top:6px;color:var(--nb-green-dark)}
+.notebook-message-actions .notebook-inline-action {min-height:28px}
+.notebook-chat-source {max-height:none;margin:0}
+.notebook-chat-source > span {display:block;max-height:90px;overflow:auto;margin-top:5px}
+.notebook-chat-references {display:flex;flex-wrap:wrap;gap:5px}
+.notebook-chat-new {
+  align-self:center;flex:none;display:flex;align-items:center;gap:6px;
+  padding:6px 10px;margin:4px 0;border:1px solid var(--nb-line-strong);
+  border-radius:5px;color:var(--nb-green-dark);background:var(--nb-paper);font-size:12px;
+}
+.notebook-chat-new:hover {background:var(--nb-soft)}
+.notebook-chat-new svg {width:14px;height:14px}
+.notebook-chat-error {flex:none;max-height:70px;overflow:auto;padding:7px 12px;margin:0;font-size:12px;line-height:1.5;color:var(--nb-danger)}
+.notebook-draft-list .game-select {min-width:0}
+.notebook-composer {
+  display:flex;flex-direction:column;flex:0 0 var(--nb-composer-height);
+  height:var(--nb-composer-height);min-height:var(--nb-composer-height);max-height:var(--nb-composer-height);
+  gap:6px;margin:0 12px 13px;padding:9px 10px 8px;
+  border:1px solid var(--nb-line-strong);border-radius:8px;background:var(--nb-paper);
+}
+.notebook-composer:focus-within {border-color:var(--nb-green);box-shadow:inset 0 0 0 1px var(--nb-green)}
+.notebook-composer textarea {
+  display:block;width:100%;flex:1 1 0;min-height:0;height:auto;max-height:none;margin:0;
+  border:0;outline:0;background:none;resize:none;overflow:auto;padding:1px 2px;
+  color:var(--nb-ink);font:400 13px/1.6 var(--nb-font);
+}
+.notebook-composer textarea::placeholder {color:var(--nb-muted);opacity:1}
+.notebook-composer-actions {display:flex;align-items:center;gap:5px;min-height:32px;flex:none}
+.notebook-composer-model {display:flex;align-items:center;gap:5px;flex:1;min-width:0;justify-content:flex-start;border:0;background:none;padding:3px 0;border-radius:5px;color:var(--nb-green-dark);white-space:nowrap;font-size:12px}
+.notebook-composer-model strong {font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.notebook-composer-model small {color:var(--nb-muted);font-size:11px;font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.notebook-model-dot {width:7px;height:7px;flex:none;border-radius:50%;background:var(--nb-line-strong)}
+.notebook-model-dot[data-selected] {background:var(--nb-green)}
+.notebook-composer-attach,.notebook-send {
+  display:grid;place-items:center;height:32px;min-width:32px;width:32px;flex:none;padding:5px;
+  border:0;border-radius:6px;background:none;color:var(--nb-green-dark);
+}
+.notebook-composer-attach:not(:disabled):hover {background:var(--nb-soft)}
+.notebook-page .notebook-send {width:34px;background:var(--nb-green-dark);color:var(--nb-light-ink)}
+.notebook-send:not(:disabled):hover {background:var(--nb-shell)}
+.notebook-page .notebook-send:focus-visible {box-shadow:inset 0 0 0 2px var(--nb-light-ink)}
+.notebook-citations {display:flex;gap:5px;flex:none;min-width:0;max-width:100%;overflow:auto;scrollbar-width:thin}
+.notebook-citation {display:flex;align-items:center;gap:5px;flex:0 0 auto;max-width:100%;min-width:0;padding:3px 6px;background:var(--nb-soft);color:var(--nb-green-dark);font-size:11px;border-radius:4px;line-height:1.4}
+.notebook-citation > span {min-width:0;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notebook-citation > svg {width:12px;height:12px;flex:none}
+.notebook-citation button {display:grid;place-items:center;width:20px;height:20px;padding:2px;border:0;border-radius:3px;background:transparent;flex:none}
+.notebook-citation button:hover {background:var(--nb-paper)}
+.notebook-citation button svg {width:13px;height:13px}
+.notebook-empty-label {padding:10px 4px;color:var(--nb-muted);font-size:13px}
+
+/* Full-size notes have the same paper and formatting tools as the lesson.
+   The sidebar notes index shows a bounded excerpt, never the entire long note. */
+.notebook-note-index {display:flex;flex-direction:column;gap:0}
+.notebook-note-index-row {
+  display:flex;align-items:start;gap:9px;padding:11px 6px;text-align:start;min-width:0;
+  background:none;border:0;border-bottom:1px solid var(--nb-edge);border-radius:3px;color:var(--nb-ink);
+  font-size:13px;line-height:1.5;
+}
+.notebook-note-index-row:hover {background:var(--nb-soft)}
+.notebook-note-index-row > svg {width:15px;height:15px;margin-top:6px;flex:none;color:var(--nb-green)}
+.notebook-note-index-label {display:grid;gap:3px;flex:1;min-width:0}
+.notebook-note-index-label strong {font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notebook-note-index-label small {color:var(--nb-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notebook-note-index-label p {color:var(--nb-muted);font-size:12px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.notebook-note-desk {overflow:auto;flex:1;min-height:0;min-width:0;padding:25px var(--nb-gutter) 52px;scrollbar-gutter:stable}
+.notebook-note-desk > * {max-width:var(--nb-measure);margin-inline:auto;width:100%}
+.notebook-note-desk > header {display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:15px;border-bottom:1px solid var(--nb-edge);padding-bottom:9px}
+.notebook-note-desk > header span {font-size:12px;color:var(--nb-muted)}
+.notebook-note-desk .notebook-note-main-title {display:block;min-width:0;padding:11px 0;border:0;border-bottom:1px solid var(--nb-edge);background:none;color:var(--nb-ink);font:650 24px/1.4 var(--nb-font);text-overflow:ellipsis;margin-block:0 8px}
+.notebook-note-main-title:focus-visible {box-shadow:inset 0 -2px var(--nb-green)}
+.notebook-note-desk .lesson-rich-content {padding:12px 0;min-height:45dvh}
+.notebook-side-note {display:flex;flex-direction:column;gap:9px}
+.notebook-side-note-actions {display:flex;justify-content:space-between;align-items:center;color:var(--nb-green-dark)}
+.notebook-side-note .notebook-note-title {width:100%;border:0;border-bottom:1px solid var(--nb-line-strong);background:transparent;color:var(--nb-ink);padding:8px 0;font-size:16px;font-weight:650}
+.notebook-side-note .notebook-note-title:focus-visible {box-shadow:inset 0 -2px var(--nb-green)}
+.notebook-side-note .lesson-rich-content {padding:10px;min-height:155px;font-size:14px;border:1px solid var(--nb-edge);border-radius:6px;background:var(--nb-paper)}
+.notebook-side-note > .notebook-inline-action {align-self:flex-start}
+
+/* Quiet error, confirmation and settings surfaces. Other App pages retain their
+   own existing art. Dialogs inside the workbench use its paper and semantic color. */
+.notebook-error {color:var(--nb-danger)!important}
+.notebook-alert {padding:11px 13px;margin-block:0 20px;border:1px solid color-mix(in srgb,var(--nb-danger),transparent 65%);border-radius:6px;background:#f8e9e2;color:#783c32;font-size:13px;line-height:1.6}
+.notebook-alert button {color:#783c32;min-height:30px;border:0;background:none;text-decoration:underline;text-underline-offset:3px;margin-right:12px}
+.notebook-toast {position:fixed;z-index:40;bottom:18px;left:50%;transform:translateX(-50%);display:flex;max-width:min(84vw,680px);align-items:center;gap:12px;padding:11px 14px;background:var(--nb-shell);color:var(--nb-light-ink);border:1px solid var(--nb-line-strong);border-radius:6px;box-shadow:0 10px 24px #182c2333;font-size:13px;overflow-wrap:anywhere}
+.notebook-toast button {display:grid;place-items:center;background:none;border:0;padding:4px;border-radius:3px}
+.notebook-toast button svg {width:16px;height:16px}
+.notebook-page .stone-dialog {
+  --dialog-top:24px;--dialog-bottom:22px;
+  color:var(--nb-ink);background:var(--nb-paper);border:1px solid var(--nb-line-strong);border-radius:9px;
+  filter:none;box-shadow:0 14px 44px #182c234d;
+}
+.notebook-page .stone-dialog::backdrop {background:#14291c66;backdrop-filter:none}
+.notebook-page .stone-dialog .stone-dialog-frame {display:none}
+.notebook-page .stone-dialog .stone-dialog-inner {margin:0;padding:0 22px;scrollbar-width:thin;color:var(--nb-ink)}
+.notebook-page .stone-dialog h2 {font:650 20px/1.35 var(--nb-font);color:var(--nb-ink);text-align:left;margin:0 0 16px;padding-right:36px}
+.notebook-page .stone-dialog .close-button {top:13px;right:12px;min-width:32px;width:32px;min-height:32px;height:32px;padding:6px;color:var(--nb-green-dark);border-radius:5px}
+.notebook-page .stone-dialog .close-button:not(:disabled):hover {background:var(--nb-soft);color:var(--nb-green-dark)}
+.notebook-page .stone-dialog .close-button svg {width:18px;height:18px}
+.notebook-page .stone-dialog .confirmation-actions {justify-content:flex-end;margin-top:18px;gap:9px}
+.notebook-page .stone-dialog .confirmation-actions .game-button.game-button {flex:0 1 auto;max-width:100%;min-width:0}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button {
+  --button-rest-ink:var(--nb-light-ink);--button-engaged-ink:var(--nb-light-ink);
+  color:var(--nb-light-ink);background:var(--nb-green-dark);border:1px solid var(--nb-green-dark);
+  min-width:0;min-height:34px;height:auto;padding:8px 13px;border-radius:5px;font-size:13px;font-weight:600;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;transform:none;filter:none;
+}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button--secondary {
+  --button-rest-ink:var(--nb-green-dark);--button-engaged-ink:var(--nb-green-dark);
+  color:var(--nb-green-dark);background:var(--nb-paper);border-color:var(--nb-line-strong);
+}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button--danger {background:var(--nb-danger);border-color:var(--nb-danger)}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button:not(:disabled):hover {background:var(--nb-shell);color:var(--nb-light-ink);transform:none}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button--secondary:not(:disabled):hover {background:var(--nb-soft);color:var(--nb-green-dark)}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button--danger:not(:disabled):hover {background:#77372d}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button-art {display:none}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button-leading-icon {position:static;inset:auto;transform:none;display:grid;place-items:center;width:auto;height:auto;flex:none}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button-leading-icon svg {width:16px;height:16px}
+.notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button:focus-visible {box-shadow:inset 0 0 0 2px var(--nb-gold-light)}
+.notebook-page .stone-dialog :is(input,textarea) {border:1px solid var(--nb-line-strong);border-radius:5px;background:var(--nb-paper);color:var(--nb-ink);font-size:14px}
+.notebook-page .stone-dialog :is(input,textarea):focus-visible {box-shadow:inset 0 0 0 1px var(--nb-green)}
+.notebook-link-dialog textarea {display:block;width:100%;min-height:80px;margin:6px 0;padding:10px;resize:vertical;font:400 14px/1.65 var(--nb-font)}
+.notebook-proposal {width:min(840px,calc(100vw - 28px))}
+.notebook-proposal .lesson-rich-editor {max-height:29dvh;overflow:auto;border:1px solid var(--nb-edge);border-radius:5px;margin:5px 0 13px;background:var(--nb-tint)}
+.notebook-proposal h3 {font-size:13px;color:var(--nb-muted);font-weight:600;margin:8px 0}
+
+@media(min-width:1500px) {
+  .notebook-page {--nb-measure:890px}
+  .notebook-layout:not([data-chat-hidden]):not([data-quiz-open]) {grid-template-columns:minmax(0,1fr) 5px minmax(285px,var(--nb-chat-width))}
+  .notebook-scroll:not(.notebook-scroll--focus) {padding-top:42px}
+  .notebook-chat-scroll {padding-inline:19px}
+  .notebook-composer {margin:0 18px 16px}
+}
+@media(max-width:1150px) {
+  .notebook-page {--nb-gutter:28px}
+  .notebook-header {padding:0 14px;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) max-content}
+  .notebook-navigation {gap:6px}
+  .notebook-chapter-path {padding-left:7px}
+  .notebook-header .game-button.game-button {padding:0 9px;font-size:12px}
+  .notebook-save {gap:6px}
+  .notebook-save-state {font-size:11px}
+  .notebook-heading h1 {font-size:18px}
+}
+@media(max-width:820px) {
+  .notebook-page {--nb-gutter:16px}
+  .notebook-header {min-height:82px;padding:4px 12px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:34px 36px;gap:2px 7px}
+  .notebook-navigation {grid-column:1;grid-row:1}
+  .notebook-chapter-path {display:none}
+  .notebook-save {grid-column:2;grid-row:1}
+  .notebook-heading {grid-column:1/-1;grid-row:2;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}
+  .notebook-heading h1 {font-size:17px}
+  .notebook-lesson-meta {margin:0;flex:none}
+  .notebook-header .game-button.game-button {height:31px;min-height:31px}
+  .notebook-layout {--nb-chat-width:39%;grid-template-columns:minmax(0,1fr) 5px minmax(min(228px,40vw),var(--nb-chat-width))}
+  .notebook-toolbar {height:47px;min-height:47px;padding-inline:8px}
+  .notebook-scroll {padding-top:20px}
+  .notebook-goals {margin-bottom:17px}
+}
+@container workbench-paper (max-width:520px) {
+  .notebook-toolbar {gap:3px;padding-inline:8px}
+  .notebook-toolbar .notebook-insert-control {width:106px;margin-right:2px}
+  .notebook-toolbar > .notebook-inline-action {width:26px;padding:3px}
+  .notebook-toolbar .notebook-insert-control .game-select-trigger {padding-inline:5px}
+  .notebook-goals summary {padding:10px;gap:6px}
+  .notebook-goals summary > span {gap:5px}
+  .notebook-goals summary > span:nth-child(2) {font-size:11px}
+  .notebook-goals-body {padding:9px 11px;font-size:13px}
+  .notebook-cell-header {padding:9px;gap:7px}
+  .notebook-cell-kind {width:30px;height:30px}
+  .notebook-cell-actions {gap:0}
+  .notebook-cell-actions > button,.notebook-page .notebook-material-menu .game-select-trigger {width:27px;min-width:27px}
+  .notebook-cell-content {padding:8px}
+  .notebook-cell-footer {padding:5px;gap:2px}
+  .notebook-cell-footer button {padding:4px 6px}
+  .notebook-record-toggle {padding:8px 9px;gap:5px}
+  .notebook-record-location {max-width:30%;overflow:hidden;text-overflow:ellipsis}
+  .notebook-reader-title {align-items:flex-start;flex-direction:column;gap:5px}
+  .notebook-reader-title h2 {font-size:20px}
+}
+@container workbench-paper (max-width:360px) {
+  .notebook-toolbar .notebook-insert-control {width:91px}
+  .notebook-toolbar .notebook-insert-control .game-select-leading {display:none}
+  .notebook-toolbar > .notebook-inline-action {width:24px;padding:2px}
+  .notebook-record-location {display:none}
+}
+@container workbench-assistant (max-width:295px) {
+  .notebook-chat-heading {padding-inline:7px;gap:3px}
+  .notebook-chat-tabs {gap:2px}
+  .notebook-chat-tabs button {gap:4px;font-size:12px}
+  .notebook-chat-heading > button {width:25px}
+  .notebook-chat-context {padding-inline:9px;gap:4px}
+  .notebook-context-icon {width:26px;height:26px}
+  .notebook-chat-scroll {padding:11px 9px}
+  .notebook-composer {margin-inline:8px;padding:8px}
+  .notebook-composer-model small {display:none}
+}
+@media(max-width:579px) {
+  .notebook-page {--nb-gutter:16px;--nb-composer-height:106px}
+  .notebook-layout:not([data-chat-hidden]):not([data-quiz-open]) {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) 5px minmax(min(260px,60%),var(--nb-chat-height,44%));
+  }
+  .notebook-divider {cursor:row-resize;border-left:0;border-top:1px solid var(--nb-line-strong)}
+  .notebook-layout[data-resizing] {cursor:row-resize}
+  .notebook-chat-heading {height:38px;padding-inline:9px}
+  .notebook-chat-context {min-height:44px;padding-block:5px}
+  .notebook-chat-scroll {padding:8px 12px}
+  .notebook-toolbar {height:42px;min-height:42px}
+  .notebook-composer {margin:0 9px 8px;padding:5px 8px;gap:4px}
+  .notebook-composer-actions {min-height:28px}
+  .notebook-send,.notebook-composer-attach {height:28px;min-width:28px;width:28px}
+  .notebook-scroll--focus .notebook-reader-pdf .notebook-pdf-scroll,.notebook-scroll--focus .notebook-web-slot {height:clamp(180px,35dvh,400px)}
+}
+@media(max-width:420px) {
+  .notebook-header {padding-inline:7px;gap:2px 4px}
+  .notebook-home {width:29px;min-height:29px}
+  .notebook-map-back {font-size:11px;padding:0 3px;gap:3px}
+  .notebook-header .game-button.game-button {padding:0 6px;font-size:11px;gap:4px}
+  .notebook-header .game-button-leading-icon svg {width:14px;height:14px}
+  .notebook-save {gap:4px}
+  .notebook-save-state > span {max-width:0;clip-path:inset(50%);position:absolute}
+  .notebook-heading h1 {font-size:15px}
+  .notebook-lesson-meta {font-size:10px;gap:4px}
+  .notebook-note-desk > header {flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce) {
+  .notebook-page .notebook-loading svg,.notebook-page .notebook-spinner {animation-duration:2.5s}
+  .notebook-page :is(button,.notebook-divider) {transition:none}
+}

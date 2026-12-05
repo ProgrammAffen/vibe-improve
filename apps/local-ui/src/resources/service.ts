@@ -27,7 +27,8 @@ export type ResourceItem = ResourceSelection & {
   hasTranscript?: boolean;
 };
 export type ResourceScope = {routeId: string; nodeId: string};
-export type ResourceImport = {added: number; duplicates: number; overLimit: number; invalidLines: number[]; skipped: number; scanLimited: boolean};
+export type ResourceImport = {added: number; duplicates: number; overLimit: number; invalidLines: number[]; skipped: number; scanLimited: boolean; selected?: ResourceSelection[]};
+export type LessonFileKind = 'pdf' | 'image' | 'media';
 export type ResourceDraft = {id: string; items: ResourceItem[]; dirty: boolean};
 type TutorialSearchResult = {status: 'full' | 'complete'; added: number};
 export type ResourceLimits = {files: number; links: number; lessonFiles: number; lessonLinks: number};
@@ -52,8 +53,8 @@ export const resourceService = {
   library: (project: string) => request<ResourceItem[]>('library', project),
   detail: (project: string, item: ResourceSelection) => request<ResourceItem>('detail', project, {ref: resourceRef(item)}),
   limits: (project: string) => request<ResourceLimits>('limits', project),
-  addFiles: (project: string, scope?: ResourceScope) =>
-    request<ResourceImport | null>('chooseFiles', project, scopeData(scope)),
+  addFiles: (project: string, scope?: ResourceScope, fileKind?: LessonFileKind) =>
+    request<ResourceImport | null>('chooseFiles', project, {...scopeData(scope), ...(scope && fileKind ? {fileKind} : {})}),
   addLinks: (project: string, text: string, scope?: ResourceScope) => request<ResourceImport>('addLinks', project, {text, ...scopeData(scope)}),
   attachLesson: (project: string, item: ResourceSelection, scope: ResourceScope) =>
     request<ResourceImport>('attachLesson', project, {ref: resourceRef(item), scope}),

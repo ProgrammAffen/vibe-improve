@@ -1,3 +1,4 @@
+import type {LessonQuizzes} from '../../../../packages/domain/lesson-quiz.mjs';
 import type {JSONContent} from '@tiptap/core';
 import type {AgentOptions} from '../../../../packages/domain/planning.mjs';
 
@@ -8,6 +9,7 @@ export type LessonMessage = {id: string; role: 'user' | 'assistant'; text: strin
 export type LessonRecord = {
   id: string;
   kind: 'note' | 'question';
+  noteId?: string;
   title: string;
   content?: JSONContent;
   source?: LessonSource;
@@ -20,13 +22,13 @@ export type LessonBlock = {
   kind: 'text' | 'math' | 'resource' | 'link';
   content?: JSONContent;
   latex?: string;
-  resource?: {id: string; version: string};
+  resource?: {id: string; version: string}; galleryId?: string;
   url?: string;
   title?: string;
   collapsed: boolean;
   records: LessonRecord[];
 };
-export type LessonWorkspace = LessonIdentity & {schemaVersion: 1; revision: number; blocks: LessonBlock[]};
+export type LessonWorkspace = LessonIdentity & {schemaVersion: 1; revision: number; quizzes?: LessonQuizzes; blocks: LessonBlock[]};
 export type LessonAgentJob = {
   id: string;
   state: 'pending' | 'completed' | 'failed' | 'cancelled';
@@ -37,10 +39,6 @@ export type LessonAgentJob = {
 };
 export type LessonAgentInput = LessonIdentity & {
   expectedRevision: number;
-  blockId: string;
-  recordId: string;
   locale: 'zh-CN' | 'en';
   agentOptions: AgentOptions;
-  intent: 'ask' | 'rewrite';
-  targetRecordId?: string;
-};
+} & ({intent:'ask'|'rewrite'; blockId:string; recordId:string; targetRecordId?:string} | {intent:'quizGenerate'} | {intent:'quizGrade'; quizSource:'ai'|'author'; attemptId:string});

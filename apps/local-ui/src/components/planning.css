@@ -354,3 +354,11 @@
 .planning-generation-dialog--history>.stone-dialog-inner{height:100%;overflow:hidden}
 .planning-generation-dialog--history .planning-generation-result-output[data-open]{display:flex;flex-direction:column;flex:1;min-height:0}
 .planning-generation-result-output>.planning-generation-log{width:100%;max-width:100%}
+
+/* The return-to-latest control remains independent of the scrollable log. */
+.planning-messages-shell{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;position:relative}
+.planning-new-reply{position:absolute;inset:auto 0 .6rem;display:flex;justify-content:center;pointer-events:none;z-index:1}
+.planning-new-reply>button{display:flex;align-items:center;gap:.35em;pointer-events:auto;padding:.45em .85em;background:#f4e8c9;border:1px solid #ac9063;border-radius:6px;color:#4c6339;font:inherit;font-weight:700;box-shadow:0 2px 5px #4535232b}
+.planning-new-reply>button svg{width:1em;height:1em}
+.planning-new-reply>button:hover{background:#fbf1d8}
+@media(max-width:800px){.planning-stage--intake .planning-messages-shell{flex:none}}

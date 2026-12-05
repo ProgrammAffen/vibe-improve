@@ -9,6 +9,8 @@ import GameButton from './GameButton';
 import Modal from './Modal';
 import './resources.css';
 
+const UNDO_DURATION_MS = 12000;
+
 const formatIcons = {pdf: FileText, document: FileText, captions: FileText, audio: Headphones, video: Film, web: Link2, file: File};
 export const resourceFormatLabels: Record<ResourceItem['format'], [string, string]> = {
   pdf: ['PDF', 'PDF'], document: ['文档', 'Document'], captions: ['字幕', 'Captions'],
@@ -97,11 +99,37 @@ export default function ResourceDialog({projectId, language, list, scope, inheri
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [removed, setRemoved] = useState<{item: ResourceItem; expires: number}[]>([]);
   const items = [...list.items, ...inherited.filter(item => !list.items.some(value => resourceKey(value) === resourceKey(item)))];
 
   useEffect(() => {
     if (linksOpen) linkInput.current?.focus();
   }, [linksOpen]);
+
+  useEffect(() => {
+    if (!removed.length) return;
+    const nextExpiration = Math.min(...removed.map(entry => entry.expires));
+    const timer = window.setTimeout(() => setRemoved(values => values.filter(entry => entry.expires > Date.now())), Math.max(0, nextExpiration - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [removed]);
+
+  function detach(item: ResourceItem) {
+    // Only the association with this lesson is removed, not the source in the
+    // project library. Record the undo as soon as detach succeeds.
+    void run(async () => {
+      await resourceService.change(projectId, 'detach', item, scope);
+      setRemoved(values => [...values.filter(value => resourceKey(value.item) !== resourceKey(item)), {item, expires: Date.now() + UNDO_DURATION_MS}]);
+    });
+  }
+  function undo(item: ResourceItem) {
+    void run(async () => {
+      const report = await resourceService.attachLesson(projectId, item, scope);
+      if (report.overLimit) throw new Error('RESOURCE_LIMIT');
+      if (!report.added && !report.duplicates) throw new Error('RESOURCE_UNAVAILABLE');
+      setRemoved(values => values.filter(value => resourceKey(value.item) !== resourceKey(item)));
+      return report;
+    }, () => setFeedback(t('已恢复资料', 'Resource restored')));
+  }
 
   async function run<T>(work: () => Promise<T>, completed?: (value: T) => void, refresh = true) {
     setBusy(true);setError('');setFeedback('');
@@ -143,7 +171,7 @@ export default function ResourceDialog({projectId, language, list, scope, inheri
     </div>
     {linksOpen && <form className="resource-link-form" onSubmit={event => {event.preventDefault();submitLinks();}}>
       <label htmlFor="lesson-resource-urls">{t('每行一个网页链接', 'One web link per line')}</label>
-      <textarea ref={linkInput} id="lesson-resource-urls" value={links} onChange={event => setLinks(event.target.value)} maxLength={48_000}
+      <textarea name="lesson-resource-urls" autoComplete="off" ref={linkInput} id="lesson-resource-urls" value={links} onChange={event => setLinks(event.target.value)} maxLength={48_000}
         rows={3} placeholder={'https://example.org/guide\nhttps://example.org/notes'} readOnly={busy}/>
       <GameButton type="submit" disabled={busy || linksFull || !links.trim()}>{t('添加', 'Add')}</GameButton>
     </form>}
@@ -153,6 +181,13 @@ export default function ResourceDialog({projectId, language, list, scope, inheri
       <button className="resource-link-button" type="button" onClick={() => void list.refresh().catch(() => {})}>{t('重试', 'Retry')}</button>
     </div>}
     <div className="resource-dialog-content">
+      {removed.length > 0 && <ul className="resource-undo-list">
+        {removed.map(({item}) => <li key={resourceKey(item)}>
+          <span role="status">{t('已移除 ', 'Removed ')}{item.name}</span>
+          <button className="resource-link-button" type="button" disabled={busy} onClick={() => undo(item)}
+            aria-label={t('撤销移除 ', 'Undo remove ') + item.name}>{t('撤销', 'Undo')}</button>
+        </li>)}
+      </ul>}
       {items.length ? <ul className="lesson-resource-list">
         {items.map(item => <li className="resource-attachment-row" key={resourceKey(item)}>
           <ResourceIcon format={item.format}/>
@@ -164,7 +199,7 @@ export default function ResourceDialog({projectId, language, list, scope, inheri
               onClick={() => void run(() => resourceService.open(projectId, item), undefined, false)}>{t('打开原件', 'Open original')}</button>
             {list.items.some(value => resourceKey(value) === resourceKey(item)) && <button className="resource-link-button is-danger" type="button" disabled={busy}
               aria-label={t('移除 ', 'Remove ') + item.name}
-              onClick={() => void run(() => resourceService.change(projectId, 'detach', item, scope))}>{t('移除', 'Remove')}</button>}
+              onClick={() => detach(item)}>{t('移除', 'Remove')}</button>}
           </div>
         </li>)}
       </ul> : <div className="resource-empty">{list.loaded ? t('尚未添加资料', 'No resources added') : t('正在读取资料…', 'Loading resources…')}</div>}

@@ -1,3 +1,5 @@
+import {validateLessonQuizzes} from './lesson-quiz.mjs';
+
 /** Notebook documents contain structured editor JSON, never executable HTML. */
 export const LESSON_MAX_BYTES = 2_097_152;
 export const LESSON_MAX_BLOCKS = 500;
@@ -90,7 +92,8 @@ function source(value) {
   }
 }
 export function validateLessonWorkspace(input, identity) {
-  keys(input, ['schemaVersion', 'projectId', 'routeId', 'nodeId', 'revision', 'blocks']);
+  keys(input, ['schemaVersion', 'projectId', 'routeId', 'nodeId', 'revision', 'blocks'], ['quizzes']);
+  if (input.quizzes !== undefined) validateLessonQuizzes(input.quizzes);
   const ownIdentity = validateLessonIdentity({projectId: input.projectId, routeId: input.routeId, nodeId: input.nodeId});
   if (identity && Object.keys(ownIdentity).some(key => ownIdentity[key] !== validateLessonIdentity(identity)[key])) fail('LESSON_CONFLICT');
   if (input.schemaVersion !== 1) fail();
@@ -101,8 +104,9 @@ export function validateLessonWorkspace(input, identity) {
   const blockIds = new Set(input.blocks.map(block => block?.id));
   let records = 0;
   for (const block of input.blocks) {
-    keys(block, ['id', 'kind', 'collapsed', 'records'], ['content', 'latex', 'resource', 'url', 'title']);
+    keys(block, ['id', 'kind', 'collapsed', 'records'], ['content', 'latex', 'resource', 'url', 'title', 'galleryId']);
     unique(block.id); boolean(block.collapsed);
+    if (block.galleryId !== undefined) {if (block.kind !== 'resource') fail(); identifier(block.galleryId);}
     if (!['text', 'math', 'resource', 'link'].includes(block.kind)) fail();
     if (block.title !== undefined) string(block.title, 500);
     if (block.content !== undefined) {if (block.kind !== 'text') fail(); editor(block.content);}
@@ -111,10 +115,12 @@ export function validateLessonWorkspace(input, identity) {
     if (block.kind === 'resource' && !block.resource || block.kind === 'link' && !block.url) fail();
     if (block.url !== undefined) {if (block.kind !== 'link') fail(); lessonURL(block.url);}
     if (!Array.isArray(block.records) || (records += block.records.length) > 2000) fail('LESSON_TOO_LARGE');
+    const notes = new Set(block.records.filter(record => record?.kind === 'note').map(record => record.id));
     for (const record of block.records) {
-      keys(record, ['id', 'kind', 'title', 'messages', 'collapsed'], ['content', 'source', 'references']);
+      keys(record, ['id', 'kind', 'title', 'messages', 'collapsed'], ['content', 'source', 'references', 'noteId']);
       unique(record.id); boolean(record.collapsed); string(record.title, 500);
       if (!['note', 'question'].includes(record.kind)) fail();
+      if (record.noteId !== undefined && (record.kind !== 'question' || !notes.has(record.noteId))) fail();
       if (record.content !== undefined) editor(record.content);
       if (record.source !== undefined) source(record.source);
       if (record.references !== undefined) {
@@ -162,6 +168,7 @@ export function recoverLessonWorkspace(input, identity) {
 /** Explicitly clearing a route's learning history retains only the original material placements. */
 export function resetLessonWorkspace(input, identity) {
   const workspace = validateLessonWorkspace(input, identity);
+  delete workspace.quizzes;
   return validateLessonWorkspace({...workspace, revision: workspace.revision + 1,
     blocks: workspace.blocks.filter(block => block.kind === 'resource' || block.kind === 'link').map(block => ({...block, records: []})),
   }, identity);

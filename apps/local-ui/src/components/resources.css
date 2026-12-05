@@ -366,3 +366,8 @@
   .planning-resource-row > .resource-type-icon { display: none; }
   .planning-resource-search-heading h3 { flex-basis: 100%; }
 }
+
+.resource-undo-list {display:grid;gap:5px;list-style:none;margin:0 0 8px;padding:0}
+.resource-undo-list > li {display:flex;align-items:center;gap:12px;justify-content:space-between;background:#f0e7ce;color:#514128;border:1px solid var(--resource-line);padding:7px 10px;border-radius:5px;font-size:14px}
+.resource-undo-list > li span {min-width:0;overflow-wrap:anywhere}
+.resource-undo-list > li button {flex:none}

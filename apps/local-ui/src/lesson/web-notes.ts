@@ -1,6 +1,6 @@
 import {lessonURL} from '../../../../packages/domain/lesson-workspace.mjs';
 import {documentMarkdown, markdownDocument} from '../lesson-editor/markdown';
-import type {LessonRecord} from './types';
+import type {LessonRecord, LessonSource} from './types';
 
 export type WebNote = {
   id: string;
@@ -13,6 +13,30 @@ export type WebAnnotations = {
   commit: (action: WebNoteAction, note: WebNote) => Promise<boolean>;
 };
 
+function readAnchor(raw: unknown): WebNote['anchor'] | undefined {
+  if (!raw || typeof raw !== 'object') return;
+  const anchor = raw as Partial<WebNote['anchor']>;
+  if (typeof anchor.url !== 'string' || typeof anchor.quote !== 'string' || !anchor.quote.trim()
+    || anchor.quote.length > 1000 || anchor.quote.includes('\0')
+    || typeof anchor.prefix !== 'string' || anchor.prefix.length > 120 || anchor.prefix.includes('\0')
+    || typeof anchor.suffix !== 'string' || anchor.suffix.length > 120 || anchor.suffix.includes('\0')) return;
+  try {lessonURL(anchor.url);} catch {return;}
+  return {url: anchor.url, quote: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix};
+}
+
+export function webSelectionSource(raw: unknown): LessonSource | undefined {
+  const selection = readAnchor(raw);
+  if (!selection) return;
+  const {quote, ...web} = selection;
+  return {quote, web};
+}
+
+export function readWebQuoteRequest(raw: unknown, id: string): LessonSource | undefined {
+  if (!raw || typeof raw !== 'object' || !('id' in raw) || raw.id !== id ||
+    !('action' in raw) || raw.action !== 'quote' || !('anchor' in raw)) return;
+  return webSelectionSource(raw.anchor);
+}
+
 export function readWebNoteRequest(detail: unknown, id: string): {requestId: string; action: WebNoteAction; note: WebNote} | undefined {
   if (!detail || typeof detail !== 'object' || !('id' in detail) || detail.id !== id
     || !('requestId' in detail) || typeof detail.requestId !== 'string'
@@ -20,21 +44,17 @@ export function readWebNoteRequest(detail: unknown, id: string): {requestId: str
     || !('action' in detail) || (detail.action !== 'save' && detail.action !== 'delete')
     || !('note' in detail) || !detail.note || typeof detail.note !== 'object') return;
   const note = detail.note as Partial<WebNote>;
-  const anchor = note.anchor;
+  const anchor = readAnchor(note.anchor);
   if (typeof note.id !== 'string' || !/^[a-z0-9][a-z0-9_.:-]{0,127}$/i.test(note.id)
     || typeof note.text !== 'string' || note.text.length > 100_000 || note.text.includes('\0')
     || (detail.action === 'save' && !note.text.trim())
-    || !anchor || typeof anchor.url !== 'string'
-    || typeof anchor.quote !== 'string' || !anchor.quote.trim() || anchor.quote.length > 1000 || anchor.quote.includes('\0')
-    || typeof anchor.prefix !== 'string' || anchor.prefix.length > 120 || anchor.prefix.includes('\0')
-    || typeof anchor.suffix !== 'string' || anchor.suffix.length > 120 || anchor.suffix.includes('\0')) return;
-  try { lessonURL(anchor.url); } catch { return; }
+    || !anchor) return;
   return {
     requestId: detail.requestId,
     action: detail.action,
     note: {
       id: note.id,
-      anchor: {url: anchor.url, quote: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix},
+      anchor,
       text: note.text,
     },
   };

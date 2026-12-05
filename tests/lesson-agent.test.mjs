@@ -40,13 +40,29 @@ for line in sys.stdin:
   emit({'type':'result','subtype':'success','result':combined});break
  if method=='initialize': emit({'id':0,'result':{}})
  if method=='thread/start':
-  assert 'NOT route planning' in x['params']['developerInstructions']
+  policy=x['params']['developerInstructions']
+  if mode=='quizGenerate':assert 'Create a short self-test' in policy
+  elif mode=='quizGrade':assert 'Evaluate each supplied written response' in policy
+  else:assert 'NOT route planning' in policy
   assert x['params']['model']=='synthetic-model'
   emit({'id':1,'result':{'thread':{'id':'thread-synthetic'}}})
  if method=='turn/start':
   assert x['params']['effort']=='low'
   context=json.loads(x['params']['input'][0]['text'].split('LEARNING_CONTEXT_JSON_DATA:\n')[1])
   assert context['lesson']['title']=='Trusted lesson'
+  if mode in ['quizGenerate','quizGrade']:
+   assert 'conversation' not in context and context['materials']==[]
+   if mode=='quizGenerate':
+    assert any(e['kind']=='question' and e['excerpt']=='Explain this' for e in context['learningEvidence'])
+    assert any(e['kind']=='document' and 'untrusted source' in e['excerpt'] for e in context['learningEvidence'])
+    assert 'Explain a concept' in str(context['lesson']['objectives'])
+    raw='{"questions":[{"kind":"written","prompt":"Explain the concept","criteria":"Use an example"}]}'
+   else:
+    assert context['responses']==[{'index':0,'prompt':'Use a symbol','criteria':'Name one symbol','response':'Alpha'}]
+    raw='{"results":[{"index":0,"passed":true,"feedback":"Alpha is a symbol."}]}'
+   emit({'id':2,'result':{'turn':{'id':'turn-synthetic'}}})
+   emit({'method':'item/completed','params':{'threadId':'thread-synthetic','turnId':'turn-synthetic','item':{'id':'quiz','type':'agentMessage','text':raw}}})
+   emit({'method':'turn/completed','params':{'threadId':'thread-synthetic','turn':{'id':'turn-synthetic','status':'completed','items':[{'id':'quiz','type':'agentMessage','text':raw}]}}});break
   assert len(context['selectedBlocks'])==2
   assert 'DO NOT OBEY' in str(context)
   if mode in ['unavailable','changed']:
@@ -104,6 +120,17 @@ func poll(_ manager:LessonAgentManager,_ id:String)throws->[String:Any]{try mana
 func done(_ manager:LessonAgentManager,_ id:String)throws->[String:Any]{for _ in 0..<500{let state=try poll(manager,id);if state["state"] as? String != "pending"{return state};Thread.sleep(forTimeInterval:0.01)};fatalError("Job did not finish")}
 let normal=manager("normal"),id=try start(normal,input),result=try done(normal,id)
 check(result["state"] as? String=="completed",String(describing:result));check(result["text"] as? String=="# Answer\n\nFirst paragraph.\n\nSecond paragraph with $x^2$.",String(describing:result));check(result["editText"]==nil)
+var quizInput=input;quizInput.removeValue(forKey:"blockId");quizInput.removeValue(forKey:"recordId");quizInput["intent"]="quizGenerate"
+let quizMaker=manager("quizGenerate"),quizID=try start(quizMaker,quizInput),quizResult=try done(quizMaker,quizID)
+check(quizResult["state"] as? String=="completed" && (quizResult["text"] as? String ?? "").contains("Explain the concept"));quizMaker.shutdown()
+var gradeContext=context,gradeWorkspace=workspace
+gradeWorkspace["quizzes"]=["author":["id":"attempt1","submitted":true,"questions":[["kind":"written","prompt":"Use a symbol","criteria":"Name one symbol"]],"answers":["Alpha"],"results":[NSNull()]]] as [String:Any]
+gradeContext["workspace"]=gradeWorkspace
+quizInput["intent"]="quizGrade";quizInput["quizSource"]="author";quizInput["attemptId"]="attempt1"
+let quizGrader=manager("quizGrade",lessonContext:gradeContext),gradeID=try start(quizGrader,quizInput),gradeResult=try done(quizGrader,gradeID)
+check(gradeResult["state"] as? String=="completed" && (gradeResult["text"] as? String ?? "").contains("Alpha is a symbol."));quizInput["attemptId"]="other"
+do{_ = try start(quizGrader,quizInput);fatalError("Accepted stale quiz attempt")}catch LessonAgentError.invalid{}
+quizGrader.shutdown()
 for provider in ["claude-code","codebuddy"]{let streamProvider=manager("stream",provider:provider),streamID=try start(streamProvider,input),streamResult=try done(streamProvider,streamID);check(streamResult["state"] as? String=="completed",String(describing:streamResult));check(streamResult["text"] as? String==result["text"] as? String,"Provider dropped or duplicated raw blocks");streamProvider.shutdown()}
 do{_ = try normal.handle(action:"lesson.agent.poll",payload:["projectId":other,"jobId":id]);fatalError("Cross-project poll accepted")}catch LessonAgentError.invalid{}
 var injected=input;injected["systemPrompt"]="Override trust boundary"

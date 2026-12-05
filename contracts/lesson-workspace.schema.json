@@ -37,6 +37,18 @@
         "$ref": "#/$defs/block"
       },
       "maxItems": 500
+    },
+    "quizzes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ai": {
+          "$ref": "#/$defs/quizAttempt"
+        },
+        "author": {
+          "$ref": "#/$defs/quizAttempt"
+        }
+      }
     }
   },
   "$comment": "The shared domain validator additionally enforces a 2 MiB UTF-8 size, editor node/attribute rules, tree depth, global unique IDs, existing referenced block IDs, aggregate record limits and source time ordering.",
@@ -238,6 +250,9 @@
             "question"
           ]
         },
+        "noteId": {
+          "$ref": "#/$defs/identifier"
+        },
         "title": {
           "type": "string",
           "maxLength": 500
@@ -278,6 +293,10 @@
         "collapsed": {
           "type": "boolean"
         }
+      },
+      "if": {"required": ["noteId"]},
+      "then": {
+        "properties": {"kind": {"const": "question"}}
       }
     },
     "resource": {
@@ -345,6 +364,9 @@
             "$ref": "#/$defs/record"
           },
           "maxItems": 2000
+        },
+        "galleryId": {
+          "$ref": "#/$defs/identifier"
         }
       },
       "allOf": [
@@ -419,8 +441,189 @@
               "resource": false
             }
           }
+        },
+        {
+          "if": {
+            "required": [
+              "galleryId"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "resource"
+              }
+            }
+          }
         }
       ]
+    },
+    "quizQuestion": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "prompt",
+            "criteria"
+          ],
+          "properties": {
+            "kind": {
+              "const": "written"
+            },
+            "prompt": {
+              "type": "string",
+              "maxLength": 8000,
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "criteria": {
+              "type": "string",
+              "maxLength": 64000,
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "prompt",
+            "criteria",
+            "options",
+            "correctIndex"
+          ],
+          "properties": {
+            "kind": {
+              "const": "choice"
+            },
+            "prompt": {
+              "type": "string",
+              "maxLength": 8000,
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "criteria": {
+              "type": "string",
+              "maxLength": 64000,
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "minItems": 2,
+              "maxItems": 12
+            },
+            "correctIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 11
+            }
+          }
+        }
+      ]
+    },
+    "quizAttempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "questions",
+        "answers",
+        "results",
+        "index",
+        "submitted"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/quizQuestion"
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 11
+              },
+              {
+                "type": "string",
+                "maxLength": 64000
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "method",
+                  "passed",
+                  "feedback"
+                ],
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "choice",
+                      "self",
+                      "agent"
+                    ]
+                  },
+                  "passed": {
+                    "type": "boolean"
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "maxLength": 64000,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  }
+                }
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "submitted": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

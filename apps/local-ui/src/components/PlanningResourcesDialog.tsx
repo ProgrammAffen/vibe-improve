@@ -315,7 +315,7 @@ export default function PlanningResourcesDialog({state, language, limits, onSave
       closeLabel={closeLabel} onClose={() => setPrompt(undefined)} busy={busy}>
       <form className="planning-resource-link-form" onSubmit={event => {event.preventDefault(); addLinks();}}>
         <label htmlFor="planning-resource-urls">{t('每行一个网页链接', 'One web link per line')}</label>
-        <textarea id="planning-resource-urls" ref={linkInput} value={links} onChange={event => setLinks(event.target.value)}
+        <textarea name="planning-resource-urls" autoComplete="off" id="planning-resource-urls" ref={linkInput} value={links} onChange={event => setLinks(event.target.value)}
           maxLength={48_000} rows={5} readOnly={busy} placeholder="https://example.org/guide"/>
         {error && <p className="form-message is-error" role="alert">{resourceMessage(error, language)}</p>}
         <div className="confirmation-actions">

@@ -16,7 +16,7 @@ import './adventure-map.css';
 type Props = {
   route: RouteDocument;
   language: Language;
-  onStartLesson: (nodeId: string) => void;
+  onStartLesson: (nodeId: string, theme: MapTerrain) => void;
   startPending?: boolean;
   startError?: string;
   onEdit: () => void;
@@ -410,7 +410,7 @@ export function AdventureMap({route, language, onStartLesson, startPending=false
       skippedReason={selectedLesson && skippedReasons.get(selectedLesson.node.id)} status={selectedLesson && status(selectedLesson.node)}
       terrain={terrain} language={language} startPending={startPending&&selectedLesson?.node.id===startingLessonId}
       startError={selectedLesson?.node.id===startingLessonId?startError:undefined}
-      onStart={nodeId=>{setStartingLessonId(nodeId);onStartLesson(nodeId)}} onSkip={onSkipLesson} onMaster={onMasterLesson} onClose={closeCard}/>}
+      onStart={nodeId=>{setStartingLessonId(nodeId);onStartLesson(nodeId, terrain)}} onSkip={onSkipLesson} onMaster={onMasterLesson} onClose={closeCard}/>}
   </section>;
 }
 

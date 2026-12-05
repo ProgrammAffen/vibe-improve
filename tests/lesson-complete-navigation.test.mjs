@@ -40,7 +40,7 @@ await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
   const setLearningReadAttempt=change=>{fixture.readAttempt=change(fixture.readAttempt)};
   const setLessonId=value=>{fixture.lessonId=value};
   const planningError=cause=>cause.message;
-  const initialPage=()=>fixture.page;
+  const committedPage={get current(){return fixture.page}};
   const navigate=page=>{fixture.events.push('navigate:'+page);fixture.page=page;projectRequest.current++};
   const learningService={complete:(...args)=>{fixture.args=args;fixture.events.push('write');return fixture.operation()}};
   ${handler('updateLearning')}
@@ -50,19 +50,20 @@ await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
  export function createNotebookHarness(fixture){
   const {store,alive,onComplete,identity,finishIdentity}=fixture;
   const busy=fixture.busy??false,working=fixture.working??false,current=fixture.current??{},completed=fixture.completed??false;
-  const finishingRequest={current:null};
+  const hasDrafts=fixture.hasDrafts??false,confirmExit=fixture.confirmExit??(async()=>true);
+  const finishingRequest={current:null},leaveOperation={current:null};
   const setFinishingTarget=value=>{fixture.finishingTarget=value};
   const setNotice=value=>{fixture.notice=value};
   const t=zh=>zh;
   ${finishHandler.getText(notebook)}
   return {finishLesson,renderLayout(){
-   const finishingTarget=fixture.finishingTarget,chatWidth=28;
+   const finishingTarget=fixture.finishingTarget,chatWidth=28,chatHeight=44,chatHidden=false,quizOpen=false,resizing=false;
    ${interactionLock.getText(notebook)}
    return renderToStaticMarkup(${layout.openingElement.getText(notebook)}<input aria-label="Note" defaultValue="Retained draft" />${layout.closingElement.getText(notebook)});
   },renderButton(){
-   const finishingTarget=fixture.finishingTarget;
+   const finishingTarget=fixture.finishingTarget,quizWorking=false,importing=false;
    ${interactionLock.getText(notebook)}
-   const GameButton=props=><button {...props}/>;
+   const Check=()=>null;const GameButton=({leadingIcon,...props})=><button {...props}/>;
    return renderToStaticMarkup(${finishButton.getText(notebook)});
   }};
  }
@@ -172,4 +173,19 @@ test('progress-save failures remain visible even when an older notice exists',()
  assert.doesNotMatch(markup,/已存为资料下方的笔记/);
  assert.doesNotMatch(markup,/<button/,'An error must not offer a dismiss action that only clears the unrelated notice');
  assert.match(renderCompletionMessage('','已存为资料下方的笔记。'),/role="status"/);
+});
+
+test('finishing with unsent questions asks first; cancellation retains the workspace',async()=>{
+ const decision=deferred();let saves=0,completions=0;
+ const state=notebookFixture(async()=>{saves++;return true},async()=>{completions++});
+ state.hasDrafts=true;state.confirmExit=reason=>{assert.equal(reason,'finish');return decision.promise};
+ const notebook=createNotebookHarness(state);
+ const pending=notebook.finishLesson();
+ assert.equal(state.finishingTarget,state.identity);
+ assert.equal(saves,0);assert.equal(completions,0);
+ decision.resolve(false);await pending;
+ assert.equal(state.finishingTarget,null);assert.equal(saves,0);assert.equal(completions,0);
+ state.confirmExit=async()=>true;
+ await createNotebookHarness(state).finishLesson();
+ assert.equal(saves,1);assert.equal(completions,1);
 });

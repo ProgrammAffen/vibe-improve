@@ -45,6 +45,8 @@ if phase == "initial" {
     for url in urls { try Data("Original content, deliberately not decoded.".utf8).write(to: url) }
     let files = try library.addFiles(project, urls: urls, folder: false, scope: first)
     check(files["added"] as? Int == 4)
+    let selectedFiles = files["selected"] as! [[String: Any]]
+    check(selectedFiles.count == 4 && selectedFiles.allSatisfy { Set($0.keys) == ["id", "version"] })
     let links = try library.addLinks(project, text: "https://example.org/private\nhttps://example.org/offline\ninvalid", scope: first)
     check(links["added"] as? Int == 2 && links["invalidLines"] as? [Int] == [3])
     let rows = try library.list(project, scope: first)
@@ -56,6 +58,7 @@ if phase == "initial" {
     }
     let repeated = try library.addFiles(project, urls: urls, folder: false, scope: first)
     check(repeated["duplicates"] as? Int == 4 && repeated["added"] as? Int == 0)
+    check((repeated["selected"] as! [[String: Any]]).map(ref) == selectedFiles.map(ref))
     let saved = ref(rows[0])
     do {
         _ = try library.generationReferences(project, selections: [saved])
@@ -93,6 +96,7 @@ if phase == "initial" {
     let cappedFiles = try library.addFiles(other, urls: many, folder: false, scope: first)
     let cappedLinks = try library.addLinks(other, text: (1...21).map { "https://example.org/\($0)" }.joined(separator: "\n"), scope: first)
     check(cappedFiles["added"] as? Int == 40 && cappedFiles["overLimit"] as? Int == 1)
+    check((cappedFiles["selected"] as? [[String: Any]])?.count == 40)
     check(cappedLinks["added"] as? Int == 20 && cappedLinks["overLimit"] as? Int == 1)
     let overflow = try library.addExisting(other, ref: ref(try library.list(other, scope: first)[0]), scope: second)
     check(overflow["added"] as? Int == 1 && calls.count == 1)

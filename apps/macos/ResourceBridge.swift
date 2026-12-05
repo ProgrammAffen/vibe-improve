@@ -54,6 +54,9 @@ final class ResourceBridge {
             guard !choosing else { reply(nil, ResourceError.invalid.rawValue); return }
             let captions = action == "resources.chooseCaptions", folder = action == "resources.chooseFolder"
             let chat = action == "resources.chooseChatFiles"
+            let fileKind = value["fileKind"] as? String
+            let typedLessonFiles = action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "scope", "fileKind"]
+                && fileKind.map { ["pdf", "image", "media"].contains($0) } == true
             let retained: [String]
             if chat {
                 guard Set(value.keys) == ["projectId", "retaining"], let ids = value["retaining"] as? [String],
@@ -63,7 +66,7 @@ final class ResourceBridge {
                 }
                 retained = ids
             } else if Set(value.keys) == (captions ? ["projectId", "ref"] : ["projectId", "scope"])
-                        || action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "draftId"] {
+                        || action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "draftId"] || typedLessonFiles {
                 retained = []
             } else {
                 reply(nil, ResourceError.invalid.rawValue); return
@@ -77,6 +80,15 @@ final class ResourceBridge {
             panel.resolvesAliases = false
             if captions {
                 panel.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
+                panel.allowsOtherFileTypes = false
+            }
+            if typedLessonFiles {
+                switch fileKind {
+                case "pdf": panel.allowedContentTypes = [.pdf]
+                case "image": panel.allowedContentTypes = ["png", "jpg", "jpeg", "gif", "webp"].compactMap { UTType(filenameExtension: $0) }
+                case "media": panel.allowedContentTypes = [.audio, .movie]
+                default: break
+                }
                 panel.allowsOtherFileTypes = false
             }
             if chat {
