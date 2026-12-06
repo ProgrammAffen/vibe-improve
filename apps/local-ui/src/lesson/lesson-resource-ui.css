@@ -1,0 +1,27 @@
+/* Keep the resource's reserved reading area in the document before and after
+   its preview arrives, so following notes don't jump during image decode. */
+.notebook-resource-preview :is(.notebook-image-frame,.notebook-preview-placeholder--large) {
+  display:grid;
+  place-items:center;
+  height:clamp(190px,40dvh,430px);
+  min-width:0;
+  background:var(--nb-note,#eee7d5);
+  border-radius:4px;
+  overflow:hidden;
+}
+.notebook-resource-preview[data-expanded='true'] .notebook-image-frame {height:65dvh}
+.notebook-resource-preview .notebook-image-frame > .notebook-image {
+  width:100%;height:100%;max-height:100%;min-width:0;min-height:0;object-fit:contain;
+}
+.notebook-preview-placeholder .notebook-loading{margin:0;padding:8px}
+.notebook-transcript{margin-block-start:12px;border:1px solid var(--nb-edge,#d0bc97);border-radius:5px;background:var(--nb-note,#f4e8ce);min-width:0}
+.notebook-transcript-toggle{width:100%;padding:8px 10px}
+.notebook-transcript-toggle svg:last-child{margin-left:auto}
+.notebook-transcript-toggle[aria-expanded='true'] svg:last-child{transform:rotate(180deg)}
+.notebook-transcript-body{padding:0 10px 10px;min-width:0}
+.notebook-transcript-feedback{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--nb-ink,#432d20);font-size:13px}
+.notebook-transcript-lines{list-style:none;display:grid;gap:0;padding:0;margin:8px 0 0;max-height:clamp(200px,42dvh,500px);overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--nb-edge,#d0bc97)}
+.notebook-transcript-lines>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;border-bottom:1px solid var(--nb-edge,#d0bc97);padding:8px 2px}
+.notebook-transcript-lines>li:last-child{border-bottom:0}
+.notebook-transcript-lines>li span{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.62}
+.notebook-transcript-time{white-space:nowrap;font-variant-numeric:tabular-nums}

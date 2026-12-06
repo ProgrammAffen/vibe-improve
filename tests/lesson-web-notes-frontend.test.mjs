@@ -10,7 +10,7 @@ const {outputFiles} = await build({
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
 const moduleURL = 'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64');
-const {readWebNoteRequest, webNotes, webNoteRecord} = await import(moduleURL);
+const {readWebNoteRequest, readWebQuoteRequest, webSelectionSource, webNotes, webNoteRecord} = await import(moduleURL);
 const id = 'page-1';
 const requestId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const note = {
@@ -31,6 +31,18 @@ test('the web note event accepts only valid requests for the mounted resource', 
   assert.equal(readWebNoteRequest({...request, note: {...note, text: ' '}}, id), undefined);
   assert.equal(readWebNoteRequest({...request, note: {...note, anchor: {...note.anchor, url: 'file:///notes'}}}, id), undefined);
   assert.equal(readWebNoteRequest({...request, note: {...note, anchor: {...note.anchor, quote: 'x'.repeat(1001)}}}, id), undefined);
+});
+
+test('asking about a web selection retains its URL and text anchors for the active card only', () => {
+  const {quote, ...web} = note.anchor;
+  const payload = {id, action: 'quote', anchor: note.anchor};
+  assert.deepEqual(readWebQuoteRequest(payload, id), {quote, web});
+  assert.deepEqual(webSelectionSource(note.anchor), {quote, web});
+  assert.equal(readWebQuoteRequest(payload, 'different-card'), undefined);
+  assert.equal(readWebQuoteRequest({...payload, action: 'save'}, id), undefined);
+  assert.equal(webSelectionSource({...note.anchor, url:'file:///private'}), undefined);
+  assert.equal(webSelectionSource({...note.anchor, quote:' '}), undefined);
+  assert.equal(webSelectionSource({...note.anchor, prefix:'x'.repeat(121)}), undefined);
 });
 
 test('a page note round-trips through the existing lesson document as an attached editable note', () => {

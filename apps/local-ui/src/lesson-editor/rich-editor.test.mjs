@@ -11,7 +11,7 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(directory, '../../../..');
 const output = path.join(root, 'tmp/checks/lesson-editor-tests');
 await mkdir(output, {recursive: true});
-await build({entryPoints: [path.join(directory, 'extensions.ts'), path.join(directory, 'markdown.ts'), path.join(directory, 'import-content.ts'), path.join(directory, 'editor-json.ts')], bundle: true, packages: 'external', platform: 'node', format: 'esm', outdir: output, logLevel: 'silent'});
+await build({entryPoints: [path.join(directory, 'extensions.ts'), path.join(directory, 'markdown.ts'), path.join(directory, 'import-content.ts'), path.join(directory, 'editor-json.ts'), path.join(directory, 'canvas-document.ts')], bundle: true, packages: 'external', platform: 'node', format: 'esm', outdir: output, logLevel: 'silent'});
 const {createRichExtensions, convertMultilineBlockMath} = await import(pathToFileURL(path.join(output, 'extensions.js')));
 const {markdownDocument, documentMarkdown} = await import(pathToFileURL(path.join(output, 'markdown.js')));
 const {safeLink, trailingInlineMath, completeBlockMath} = await import(pathToFileURL(path.join(output, 'import-content.js')));
@@ -138,5 +138,54 @@ test('a real Tiptap formula edit emits standard JSON that the workspace can pers
   const saved = validateLessonWorkspace(workspace, identity);
   assert.equal(saved.blocks[0].content.content.find(node => node.type === 'blockMath').attrs.latex, 'y=2');
   assert.equal(Object.getPrototypeOf(changed.content.find(node => node.type === 'blockMath').attrs), Object.prototype);
+  editor.destroy();
+});
+
+const {insertionAtText, appendToLesson, lessonBlocksMarkdown} = await import(pathToFileURL(path.join(output, 'canvas-document.js')));
+
+test('inserting a material splits at a captured caret, retaining formatting, stable ownership and fresh records', () => {
+  const doc = markdownDocument('**before after**\n\n> More context');
+  const editor = headless(doc);
+  editor.commands.setTextSelection(8);
+  const place = insertionAtText('text', editor);
+  const record = {id: 'n', kind: 'note', title: 'A note', messages: [], collapsed: false};
+  const text = {id: 'text', kind: 'text', collapsed: false, content: doc, records: [record]};
+  const file = {id: 'ref', kind: 'resource', title: 'Handbook', resource: {id: 'source', version: 'one'}, collapsed: true, records: []};
+  const [left, added, right] = place([text], [file]);
+  assert.equal(left.id, text.id);
+  assert.deepEqual(left.records, [record]);
+  assert.equal(added, file);
+  assert.notEqual(right.id, left.id);
+  assert.deepEqual(right.records, []);
+  assert.equal(allText(left.content), 'before ');
+  assert.equal(allText(right.content), 'afterMore context');
+  assert.equal(right.content.content[0].content[0].marks[0].type, 'bold');
+  assert.match(documentMarkdown(right.content), /> More context/);
+  // Updates to the source while a file dialog is open must not be overwritten.
+  const newer = {...text, content: markdownDocument('Latest contents')};
+  assert.deepEqual(place([newer], [file]), [newer, file]);
+  assert.deepEqual(place([], [file]), [file]);
+  assert.deepEqual(appendToLesson([text], [file]), [text, file]);
+  assert.equal(place([text], [file])[2].id, right.id);
+  editor.destroy();
+});
+
+test('canvas insertion respects start/end and exports collapsed text, math, records, and material titles', () => {
+  const doc = markdownDocument('# Overview\n\n- One\n- Two');
+  const editor = headless(doc);
+  const blocks = [
+    {id: 'one', kind: 'text', collapsed: false, content: doc, records: []},
+    {id: 'math', kind: 'math', collapsed: true, latex: 'x^2', records: []},
+  ];
+  const link = {id:'web', kind:'link', url:'https://example.org/a', title:'Example', collapsed:true, records:[
+    {id:'discussion',kind:'question',title:'Why?',source:{quote:'Some words'},messages:[{id:'answer',role:'assistant',text:'Because.'}],collapsed:true},
+  ]};
+  // Tiptap focus is a DOM operation; select explicit ProseMirror endpoints in headless tests.
+  editor.commands.setTextSelection(1);
+  assert.deepEqual(insertionAtText('one',editor)(blocks,[link]),[link,...blocks]);
+  editor.commands.setTextSelection(editor.state.doc.content.size-3);
+  assert.deepEqual(insertionAtText('one',editor)(blocks,[link]),[blocks[0],link,blocks[1]]);
+  const markdown=lessonBlocksMarkdown([...blocks,link]);
+  for(const expected of ['# Overview','Two','$$\nx^2\n$$','[Example](<https://example.org/a>)','### Why?','> Some words','Because.'])assert.ok(markdown.includes(expected),expected);
   editor.destroy();
 });

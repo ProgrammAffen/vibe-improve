@@ -16,7 +16,7 @@
 .stone-dialog .field-control{display:flex;align-items:center;min-height:54px;border:1.5px solid transparent;border-radius:4px;background:transparent;color:#4c3d2b;isolation:isolate}
 .stone-dialog .field-art{display:block;position:absolute;inset:-1.5px;z-index:-1;overflow:hidden;pointer-events:none}
 .stone-dialog .field-art img{position:absolute;max-width:none;pointer-events:none}
-.stone-dialog .field-control:focus-within{outline:none;box-shadow:none;background:#e8dbc2}
+.stone-dialog .field-control:focus-within{outline:none;box-shadow:inset 0 0 0 2px #78603e;background:#e8dbc2}
 .stone-dialog .field-art{transition:filter .15s ease}
 .stone-dialog .field-control:focus-within .field-art{filter:brightness(.94)}
 .stone-dialog .field-control.has-error{border-color:#a94931}
@@ -34,9 +34,6 @@
 .stone-dialog .game-button{min-width:0;min-height:52px;height:auto;padding:12px 28px 14px;font-size:18px;line-height:1.4;isolation:isolate}
 .stone-dialog .game-button-label{display:block;position:relative;min-width:0;max-width:100%;line-height:1.4;overflow-wrap:anywhere;white-space:normal;text-align:center}
 .stone-dialog .game-button-art{position:absolute;inset:0;pointer-events:none}
-.stone-dialog .game-button:not(:disabled):focus-visible .game-button-art{filter:brightness(.78) saturate(1.2) hue-rotate(-5deg)}
-.stone-dialog .game-button--secondary:not(:disabled):focus-visible{color:#fff8e8}
-.stone-dialog .game-button--primary:not(:disabled):focus-visible,.stone-dialog .game-button--danger:not(:disabled):focus-visible{color:#151310}
 .stone-dialog .game-button:disabled{opacity:.66;filter:grayscale(.3)}
 .stone-dialog .auth-submit{margin-top:4px;display:flex;justify-content:center}
 .stone-dialog .auth-submit .game-button{width:84%;min-width:0;min-height:58px;font-size:22px}

@@ -12,16 +12,21 @@ import RouteSourcePage from './components/RouteSourcePage';
 import {routeService} from './routes/service';
 import {confirmedRoute, learningService, type LearningProgress} from './routes/learning';
 import PlanningPage from './components/PlanningPage';
+import type {MapTheme} from '../../../packages/map-layout/index.mjs';
 import AdventureMap from './components/AdventureMap';
 const LessonPage = lazy(() => import('./components/LessonPage'));
 import {planningError, planningService, type PlanningEntry} from './planning/service';
 import type {RouteDocument} from '../../../packages/domain/route-validation.mjs';
-import {Info, Mail, TriangleAlert} from 'lucide-react';
+import {Info, Mail, Pause, Play, TriangleAlert} from 'lucide-react';
 import {dateLabel, readLanguage, translate, type Language} from './i18n';
 import {logEvent} from './logger';
 import {passwordPair} from './password-validation';
+import {installHashNavigation} from './hash-navigation';
+import {requestLessonLeave} from './lesson/leave-guard';
+import {formFieldForError, type FormField} from './form-error';
 import './styles.css';
 import './dialogs.css';
+import './app-ui.css';
 
 type Snapshot = Awaited<ReturnType<typeof service.getSnapshot>>;
 type Page = 'home' | 'settings' | 'account' | 'projects' | 'new-project' | 'agents' | 'route-source' | 'planning' | 'map' | 'lesson';
@@ -62,9 +67,12 @@ export default function App() {
   const [sound, setSound] = useState<SoundPreferences>(readSound);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [page, setPage] = useState<Page>(initialPage);
+  const committedPage = useRef(page);
+  const navigation = useRef<ReturnType<typeof installHashNavigation<Page>> | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectRecord | null>(null);
   const [adventure, setAdventure] = useState<Adventure | null>(null);
   const [lessonId, setLessonId] = useState<string>();
+  const [lessonTheme, setLessonTheme] = useState<MapTheme>('grassland');
   const [learningProgress, setLearningProgress] = useState<LearningProgress | null>(null);
   const [learningError, setLearningError] = useState(false);
   const [learningBusy, setLearningBusy] = useState(false);
@@ -77,8 +85,11 @@ export default function App() {
   const [agentOrigin,setAgentOrigin]=useState<'settings'|'project'>('settings');
   const [settingsTab, setSettingsTab] = useState('general');
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const serviceError = useRef(snapshot?.error);
+  serviceError.current = snapshot?.error;
   const [localBusy, setLocalBusy] = useState(false);
   const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState<{form: 'auth' | 'activation'; field: FormField; message: string; code?: string} | null>(null);
   const [dismissedServiceError, setDismissedServiceError] = useState<string | null>(null);
   const [success, setSuccess] = useState('');
   const [auth, setAuth] = useState<AuthMode | null>(null);
@@ -93,6 +104,7 @@ export default function App() {
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [removeDevice, setRemoveDevice] = useState<string | null>(null);
   const [featureNotice, setFeatureNotice] = useState<'new' | 'load' | 'exit' | null>(null);
+  const mainContent = useRef<HTMLElement>(null);
   const [scale, setScale] = useState(() => Math.min(window.innerWidth / BASE.width, window.innerHeight / BASE.height));
   const video = useRef<HTMLVideoElement>(null);
   const clickAudio = useRef<AudioContext | null>(null);
@@ -144,10 +156,16 @@ export default function App() {
     if (!snapshot?.reauthRequired) return;
     setAuth('login'); setRemoveDevice(null); setFeatureNotice(null); setRedeemOpen(false); setActivationCode('');
     setPassword(''); setConfirmation(''); setOldPassword(''); setCode('');
-    setError(''); setSuccess(''); setDismissedServiceError(null);
+    setError(''); setFieldError(null); setSuccess(''); setDismissedServiceError(null);
   }, [snapshot?.reauthRequired]);
 
   useEffect(() => {setRedeemOpen(false); setActivationCode('');}, [user?.id]);
+  useEffect(() => {
+    if (busy || !fieldError) return;
+    const root = fieldError.form === 'auth' ? document.querySelector('.auth-form')
+      : document.querySelector(redeemOpen ? '.license-redeem-form' : '.activation-form');
+    root?.querySelector<HTMLInputElement>(`input[name="${fieldError.field}"]`)?.focus();
+  }, [busy, fieldError, redeemOpen]);
 
   useEffect(() => {
     if (!adventure) return;
@@ -159,13 +177,28 @@ export default function App() {
     return () => {active = false;};
   }, [adventure, learningReadAttempt]);
 
+  const commitPage = useCallback((next: Page) => {
+    projectRequest.current++;
+    committedPage.current = next;
+    setPage(next);
+    setError('');
+    setFieldError(null);
+    setSuccess('');
+    setDismissedServiceError(serviceError.current ?? null);
+  }, []);
+
   useEffect(() => {
     const resize = () => setScale(Math.min(window.innerWidth / BASE.width, window.innerHeight / BASE.height));
-    const route = () => {projectRequest.current++; setPage(initialPage());};
     window.addEventListener('resize', resize);
-    window.addEventListener('hashchange', route);
-    return () => {window.removeEventListener('resize', resize); window.removeEventListener('hashchange', route);};
-  }, []);
+    const router = installHashNavigation({
+      readPage: initialPage,
+      hashFor: next => next === 'home' ? '#/' : `#/${next}`,
+      onCommit: commitPage,
+      canLeave: from => from === 'lesson' ? requestLessonLeave() : Promise.resolve(true),
+    });
+    navigation.current = router;
+    return () => {window.removeEventListener('resize', resize); router.dispose(); navigation.current = null;};
+  }, [commitPage]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -221,13 +254,19 @@ export default function App() {
     } catch { /* Audio support does not block controls. */ }
   }
 
-  function navigate(next: Page) {
-    projectRequest.current++;
-    setPage(next);
-    setError('');
-    setSuccess('');
-    setDismissedServiceError(snapshot?.error ?? null);
-    window.location.hash = next === 'home' ? '/' : `/${next}`;
+  function navigate(next: Page, lessonAlreadyChecked = false) {
+    if (committedPage.current === 'lesson' && next !== 'lesson' && !lessonAlreadyChecked) {
+      const request = projectRequest.current;
+      void requestLessonLeave().then(allowed => {
+        if (allowed && committedPage.current === 'lesson' && request === projectRequest.current) navigate(next, true);
+      });
+      return;
+    }
+    if (navigation.current) navigation.current.navigate(next);
+    else {
+      commitPage(next);
+      window.location.hash = next === 'home' ? '/' : `/${next}`;
+    }
   }
 
   function openProject(record: ProjectRecord) {
@@ -256,13 +295,14 @@ export default function App() {
     navigate('map');
   }
 
-  async function startLesson(nodeId: string) {
+  async function startLesson(nodeId: string, theme: MapTheme) {
     const session = adventure;
     if (!session || !learningProgress || changingProgress.current) return;
     const saved = await updateLearning(session, () => learningService.start(session.projectId, session.route, nodeId, learningProgress.progressRevision));
-    if (session !== adventureRef.current || initialPage() !== 'map') return;
+    if (session !== adventureRef.current || committedPage.current !== 'map') return;
     if (!saved) {setLearningError(true); return;}
     setLessonId(nodeId);
+    setLessonTheme(theme);
     navigate('lesson');
   }
 
@@ -278,7 +318,7 @@ export default function App() {
     } catch (cause) {
       if (session === adventureRef.current && planningError(cause) === 'PLANNING_CONFLICT') {
         setLearningReadAttempt(value => value + 1);
-        if (returnOnConflict && initialPage() === 'lesson') {setLessonId(undefined); navigate('map');}
+        if (returnOnConflict && committedPage.current === 'lesson') {setLessonId(undefined); navigate('map');}
       }
       return false;
     } finally {
@@ -289,12 +329,12 @@ export default function App() {
 
   async function completeLesson() {
     if (!adventure || !lessonId || !learningProgress || changingProgress.current
-        || adventure !== adventureRef.current || initialPage() !== 'lesson') return;
+        || adventure !== adventureRef.current || committedPage.current !== 'lesson') return;
     const session = adventure;
     const request = projectRequest.current;
     const saved = await updateLearning(session, () => learningService.complete(session.projectId, session.route, lessonId, learningProgress.progressRevision), false);
-    if (request !== projectRequest.current || session !== adventureRef.current || initialPage() !== 'lesson') return;
-    if (saved) navigate('map');
+    if (request !== projectRequest.current || session !== adventureRef.current || committedPage.current !== 'lesson') return;
+    if (saved) navigate('map', true);
     else setLearningError(true);
   }
 
@@ -307,7 +347,7 @@ export default function App() {
 
   async function masterLesson(nodeId: string) {
     const session = adventure;
-    if (!session || !learningProgress || initialPage() !== 'map') return false;
+    if (!session || !learningProgress || committedPage.current !== 'map') return false;
     return updateLearning(session, () => learningService.master(session.projectId, session.route, nodeId, learningProgress.progressRevision));
   }
 
@@ -348,9 +388,9 @@ export default function App() {
     if (page === 'lesson' && lessonId && learningProgress) {
       const chapter = route.chapters.find(item => item.nodes.some(node => node.id === lessonId));
       const node = chapter?.nodes.find(item => item.id === lessonId);
-      if (chapter && node) return <Suspense fallback={<section className="lesson-page"><p role="status">{t('正在打开小节…', 'Opening lesson…')}</p></section>}><LessonPage key={route.id + ':' + node.id} chapter={chapter} node={node} language={language} projectId={project.id} routeId={route.id} completed={learningProgress.completedNodeIds.has(node.id)}
+      if (chapter && node) return <Suspense fallback={<section className="lesson-page"><p role="status">{t('正在打开小节…', 'Opening lesson…')}</p></section>}><LessonPage key={route.id + ':' + node.id} chapter={chapter} node={node} lessonNumber={`${route.chapters.indexOf(chapter) + 1}.${chapter.nodes.indexOf(node) + 1}`} theme={lessonTheme} language={language} projectId={project.id} routeId={route.id} completed={learningProgress.completedNodeIds.has(node.id)}
         busy={learningBusy} error={learningError ? t('保存失败，请重试。', 'Could not save progress. Try again.') : ''}
-        onComplete={completeLesson} onMap={() => navigate('map')} onHome={() => navigate('home')}/></Suspense>;
+        onComplete={completeLesson} onMap={() => navigate('map', true)} onHome={() => navigate('home', true)}/></Suspense>;
     }
     if (!learningProgress) return <section className="lesson-page">
       <nav className="lesson-navigation"><BackHomeButton language={language} onClick={() => navigate('home')}/></nav>
@@ -366,38 +406,44 @@ export default function App() {
       onSkipLesson={skipLesson} onMasterLesson={masterLesson} onBack={() => navigate('home')} onEdit={editRoute}/>;
   }
 
-  async function run(action: () => Promise<unknown>, completed?: () => void) {
+  async function run(action: () => Promise<unknown>, completed?: () => void, form?: 'auth' | 'activation') {
     if (busy) return;
     setLocalBusy(true);
     setError('');
+    setFieldError(null);
     setSuccess('');
     setDismissedServiceError(null);
     try {await action(); await refresh(); completed?.();}
-    catch (cause: any) {setError(cause?.message || t('服务请求失败，请重试。', 'The service request failed. Please try again.'));}
+    catch (cause: any) {
+      const message = cause?.message || t('服务请求失败，请重试。', 'The service request failed. Please try again.');
+      setError(message);
+      const field = form ? formFieldForError(form, auth, cause?.code) : null;
+      if (field && form) setFieldError({form, field, message, code: cause?.code});
+    }
     finally {setLocalBusy(false);}
   }
 
   function openAuth(mode: AuthMode) {
     if (snapshot?.restoring) return;
-    setError(''); setSuccess(''); setDismissedServiceError(snapshot?.error ?? null); setAuth(mode); setCode('');
+    setError(''); setFieldError(null); setSuccess(''); setDismissedServiceError(snapshot?.error ?? null); setAuth(mode); setCode('');
     setPassword(''); setConfirmation(''); setOldPassword('');
     if (user) setEmail(user.email);
   }
 
   function closeAuth() {
     if (busy) return;
-    setAuth(null); setPassword(''); setConfirmation(''); setOldPassword(''); setCode(''); setError(''); setSuccess(''); setDismissedServiceError(snapshot?.error ?? null);
+    setAuth(null); setPassword(''); setConfirmation(''); setOldPassword(''); setCode(''); setError(''); setFieldError(null); setSuccess(''); setDismissedServiceError(snapshot?.error ?? null);
   }
 
   function openRedeem() {
     if (busy || !user || snapshot?.restoring) return;
-    setActivationCode(''); setError(''); setSuccess('');
+    setActivationCode(''); setError(''); setFieldError(null); setSuccess('');
     setDismissedServiceError(snapshot?.error ?? null); setRedeemOpen(true);
   }
 
   function closeRedeem() {
     if (busy) return;
-    setRedeemOpen(false); setActivationCode(''); setError(''); setSuccess('');
+    setRedeemOpen(false); setActivationCode(''); setError(''); setFieldError(null); setSuccess('');
     setDismissedServiceError(snapshot?.error ?? null);
   }
 
@@ -414,20 +460,20 @@ export default function App() {
   async function submitAuth(event: FormEvent) {
     event.preventDefault();
     if (auth === 'login') {
-      await run(async () => {await service.login(email.trim(), password); if ((await service.getSnapshot()).license?.status === 'device_limit') navigate('account');}, () => {setAuth(null); setPassword('');});
+      await run(async () => {await service.login(email.trim(), password); if ((await service.getSnapshot()).license?.status === 'device_limit') navigate('account');}, () => {setAuth(null); setPassword('');}, 'auth');
     } else if (auth === 'register') {
       if (!newPasswordValid()) return;
-      await run(() => service.sendRegistration(email.trim(), password, nickname.trim()), () => {setAuth('verify'); setCode(''); setSuccess(t('验证码已发送。', 'Verification code sent.'));});
+      await run(() => service.sendRegistration(email.trim(), password, nickname.trim()), () => {setAuth('verify'); setCode(''); setSuccess(t('验证码已发送。', 'Verification code sent.'));}, 'auth');
     } else if (auth === 'verify') {
-      await run(() => service.register(email.trim(), password, nickname.trim(), code), () => {setAuth(null); setPassword(''); setConfirmation(''); navigate('account');});
+      await run(() => service.register(email.trim(), password, nickname.trim(), code), () => {setAuth(null); setPassword(''); setConfirmation(''); navigate('account');}, 'auth');
     } else if (auth === 'forgot') {
-      await run(() => service.sendReset(email.trim()), () => {setAuth('reset'); setCode(''); setPassword(''); setConfirmation(''); setSuccess(t('验证码已发送。', 'Verification code sent.'));});
+      await run(() => service.sendReset(email.trim()), () => {setAuth('reset'); setCode(''); setPassword(''); setConfirmation(''); setSuccess(t('验证码已发送。', 'Verification code sent.'));}, 'auth');
     } else if (auth === 'reset') {
       if (!newPasswordValid()) return;
-      await run(() => service.resetPassword(code, password), () => {navigate('home'); setAuth('login'); setPassword(''); setConfirmation(''); setCode(''); setSuccess(t('密码已重置，请重新登录。', 'Password reset. Please sign in again.'));});
+      await run(() => service.resetPassword(code, password), () => {navigate('home'); setAuth('login'); setPassword(''); setConfirmation(''); setCode(''); setSuccess(t('密码已重置，请重新登录。', 'Password reset. Please sign in again.'));}, 'auth');
     } else if (auth === 'change') {
       if (!newPasswordValid()) return;
-      await run(() => service.changePassword(oldPassword, password, code), () => {navigate('home'); setAuth('login'); setOldPassword(''); setPassword(''); setConfirmation(''); setCode(''); setSuccess(t('密码已修改，请重新登录。', 'Password changed. Please sign in again.'));});
+      await run(() => service.changePassword(oldPassword, password, code), () => {navigate('home'); setAuth('login'); setOldPassword(''); setPassword(''); setConfirmation(''); setCode(''); setSuccess(t('密码已修改，请重新登录。', 'Password changed. Please sign in again.'));}, 'auth');
     }
   }
 
@@ -439,6 +485,12 @@ export default function App() {
   const hasCode = ['verify', 'reset', 'change'].includes(auth ?? '');
   const hasNewPassword = ['register', 'reset', 'change'].includes(auth ?? '');
   const authIncomplete = !email.trim() || (auth === 'register' && !nickname.trim()) || (auth === 'login' && !password) || (hasCode && !/^\d{6}$/.test(code)) || (hasNewPassword && !passwords.valid) || (auth === 'change' && !oldPassword) || (sendsOnSubmit && resendSeconds > 0);
+  const fieldMessage = (field: FormField) => fieldError?.field === field ? fieldError.message : undefined;
+  function clearFieldError(field: FormField) {
+    if (!fieldError || (fieldError.field !== field && !(auth === 'login' && field === 'email' && fieldError.code === 'INVALID_CREDENTIALS'))) return;
+    setFieldError(null); setError('');
+    setDismissedServiceError(snapshot?.error ?? null);
+  }
   const showPassword = {showLabel: t('显示密码', 'Show password'), hideLabel: t('隐藏密码', 'Hide password')};
 
   function detailsHeader() {
@@ -451,7 +503,8 @@ export default function App() {
         <img src={`${ASSET}images/home-volcano-background-1920x1080.png`} alt="" />
         <video ref={video} src={`${ASSET}video/home-volcano-loop-1080p-v1.mp4`} poster={`${ASSET}images/home-volcano-background-1920x1080.png`} autoPlay={sound.motion && !reducedMotion && !document.hidden} muted loop playsInline preload="auto" aria-hidden="true" />
       </div>
-      <img className="home-title" src={`${ASSET}images/home-title-vibe-improve-v1.png`} alt="Vibe Improve" />
+      <h1 className="visually-hidden">Vibe Improve</h1>
+      <img className="home-title" src={`${ASSET}images/home-title-vibe-improve-v1.png`} alt="" />
       <button type="button" className="account-capsule" onClick={openAccount} disabled={snapshot?.restoring} title={accountLabel} aria-label={t('我的账户：', 'My account: ') + accountLabel}>
         <img src={`${ASSET}images/home-icon-person-dark-v1.svg`} alt="" /><span className={user && valid ? 'is-user-data' : ''} data-layout-text="account-capsule">{accountLabel}</span>
       </button>
@@ -461,6 +514,8 @@ export default function App() {
         <GameButton icon="gear" variant="secondary" onClick={() => navigate('settings')}>{t('设置', 'Settings')}</GameButton>
         <GameButton icon="exit" variant="danger" onClick={() => setFeatureNotice('exit')}>{t('退出', 'Exit')}</GameButton>
       </nav>
+      {!reducedMotion && <GameButton variant="secondary" className="home-motion" leadingIcon={sound.motion ? <Pause/> : <Play/>}
+        onClick={() => setSound(previous => ({...previous, motion: !previous.motion}))}>{sound.motion ? t('暂停动画', 'Pause animation') : t('播放动画', 'Play animation')}</GameButton>}
     </div>;
   }
 
@@ -481,7 +536,7 @@ export default function App() {
           <h1 id="account-title">{t('我的账户', 'My account')}</h1>
           {!user ? <div className="signed-out-account"><p>{t('未登录', 'Not signed in')}</p><GameButton onClick={() => openAuth('login')}>{t('登录', 'Sign in')}</GameButton></div> : <>
             <dl className="identity-list"><div><dt>{t('昵称', 'Nickname')}</dt><dd title={user.nickname}>{user.nickname}</dd></div><div><dt>{t('邮箱', 'Email')}</dt><dd title={user.email}>{user.email}</dd></div><div><dt>{t('授权状态', 'License')}</dt><dd><span className={`license-badge ${valid ? 'is-valid' : ''}`}>{statusText}</span></dd></div>{expiry && <div><dt>{t('有效期至', 'Valid until')}</dt><dd>{dateLabel(expiry, language)}</dd></div>}</dl>
-            {!entitlementActive && <form className="activation-form" onSubmit={event => {event.preventDefault(); run(() => service.activate(activationCode.trim()), () => {setActivationCode(''); setSuccess(t('激活成功。', 'License activated.'));});}}><Field label={t('激活码', 'Activation code')} value={activationCode} onChange={event => setActivationCode(event.target.value)} autoComplete="off" disabled={busy} required /><GameButton type="submit" disabled={busy || !activationCode.trim()}>{busy ? t('处理中…', 'Please wait…') : t('激活', 'Activate')}</GameButton></form>}
+            {!entitlementActive && <form className="activation-form" onSubmit={event => {event.preventDefault(); run(() => service.activate(activationCode.trim()), () => {setActivationCode(''); setSuccess(t('激活成功。', 'License activated.'));}, 'activation');}}><Field label={t('激活码', 'Activation code')} name="activation-code" error={fieldMessage('activation-code')} value={activationCode} onChange={event => {setActivationCode(event.target.value); clearFieldError('activation-code');}} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} required /><GameButton type="submit" disabled={busy || !activationCode.trim()}>{busy ? t('处理中…', 'Please wait…') : t('激活', 'Activate')}</GameButton></form>}
             <div className="account-tools"><button type="button" className="text-button" onClick={() => openAuth('change')} disabled={busy}>{t('修改密码', 'Change password')}</button><button type="button" className="text-button" onClick={() => run(() => service.refreshLicense())} disabled={busy}>{t('检查授权', 'Check license')}</button><button type="button" className="text-button" onClick={openRedeem} disabled={busy || snapshot?.restoring}>{t('续期 / 兑换激活码', 'Renew / redeem code')}</button></div>
             <section className="devices-section" aria-labelledby="devices-title" aria-busy={devicesState === 'loading'}><div className="device-heading"><h2 id="devices-title">{t('已绑定设备', 'Linked devices')}{snapshot?.devicesMaxDevices != null && <span className="device-capacity">{devices.length} / {snapshot.devicesMaxDevices}</span>}</h2><div className="device-actions">{needsDeviceBinding && <button type="button" className="text-button" onClick={() => run(() => service.requestDeviceBinding())} disabled={busy}>{t('绑定当前设备', 'Link this device')}</button>}<button type="button" className="text-button" onClick={() => void service.loadDevices(true).catch(() => {})} disabled={busy || devicesState === 'loading'}>{t('刷新设备', 'Refresh devices')}</button></div></div>
               {devicesState === 'loading' && <p className="empty-devices" role="status">{t('正在加载设备…', 'Loading devices…')}</p>}
@@ -494,7 +549,7 @@ export default function App() {
                 return <li key={deviceId} data-layout-region="device-card"><div className="device-details"><strong title={deviceName}>{deviceName}</strong>{current && <span className="device-current">{t('当前', 'This device')}</span>}<small>{dateLabel(device.last_seen_at ?? device.lastSeenAt, language)}</small></div><button type="button" className="text-button device-remove" onClick={() => setRemoveDevice(deviceId)} disabled={busy}>{t('移除', 'Remove')}</button></li>;
               })}</ul>}
             </section>
-            {warning && !auth && !redeemOpen && <p className="form-message is-error" role="alert">{warning}</p>}{success && !auth && !redeemOpen && <p className="form-message is-success" role="status">{success}</p>}
+            {warning && !fieldError && !auth && !redeemOpen && <p className="form-message is-error" role="alert">{warning}</p>}{success && !auth && !redeemOpen && <p className="form-message is-success" role="status">{success}</p>}
             <div className="account-actions"><GameButton variant="secondary" onClick={() => run(() => service.logout(), () => {navigate('home');})} disabled={busy}>{t('退出登录', 'Sign out')}</GameButton></div>
           </>}
         </section>
@@ -502,34 +557,37 @@ export default function App() {
     </div>;
   }
 
-  return <main className={`app lang-${language}`} aria-busy={busy} onInvalidCapture={event => {if (event.target instanceof HTMLInputElement && event.target.type === 'email') logEvent('operation.failed', {operation: auth === 'register' ? 'auth.registration.send' : auth === 'forgot' ? 'auth.password.reset.send' : 'auth.login', stage: 'client.validation', resultCode: 'AUTH_EMAIL_INVALID', reason: 'email_invalid'});}} onClickCapture={playClick}>
+  return <>
+    <a className="skip-to-content" href="#main-content" onClick={event => {event.preventDefault(); mainContent.current?.focus({preventScroll: true});}}>{t('跳至主要内容', 'Skip to main content')}</a>
+    <main ref={mainContent} id="main-content" tabIndex={-1} className={`app lang-${language}`} aria-busy={busy} onInvalidCapture={event => {if (event.target instanceof HTMLInputElement && event.target.type === 'email') logEvent('operation.failed', {operation: auth === 'register' ? 'auth.registration.send' : auth === 'forgot' ? 'auth.password.reset.send' : 'auth.login', stage: 'client.validation', resultCode: 'AUTH_EMAIL_INVALID', reason: 'email_invalid'});}} onClickCapture={playClick}>
     {page === 'home' ? renderHome() : page === 'settings' ? renderSettings() : page === 'account' ? renderAccount() : renderProjectFlow()}
     {auth && <Modal title={authTitle} onClose={closeAuth} closeLabel={t('关闭', 'Close')} busy={busy} className={`auth-dialog auth-${auth}`}>
       <form className="auth-form" onSubmit={submitAuth}>
-        {auth === 'register' && <Field label={t('昵称', 'Nickname')} value={nickname} onChange={event => setNickname(event.target.value)} autoComplete="nickname" maxLength={64} disabled={busy} required />}
-        {['login', 'register', 'forgot'].includes(auth) && <Field label={t('邮箱', 'Email')} type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" autoFocus disabled={busy} required />}
-        {auth === 'change' && <Field label={t('当前密码', 'Current password')} type="password" value={oldPassword} onChange={event => setOldPassword(event.target.value)} autoComplete="current-password" autoFocus disabled={busy} required {...showPassword} />}
-        {(auth === 'login' || hasNewPassword) && <div className={hasNewPassword ? 'password-fields' : ''}><Field label={auth === 'login' || auth === 'register' ? t('密码', 'Password') : t('新密码', 'New password')} type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={auth === 'login' ? 'current-password' : 'new-password'} minLength={auth === 'login' ? undefined : 8} maxLength={auth === 'login' ? undefined : 128} error={hasNewPassword && passwords.policyError ? t('密码需为 8–128 位，包含英文字母和数字。', 'Use 8–128 characters, including a letter and a number.') : undefined} disabled={busy} required {...showPassword} />{hasNewPassword && <Field label={t('确认密码', 'Confirm password')} type="password" value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} error={passwords.mismatch ? t('两次密码不一致。', 'The passwords do not match.') : undefined} disabled={busy} required {...showPassword} />}</div>}
-        {hasNewPassword && <p className="password-rule">{t('8–128 位，包含英文字母和数字', '8–128 characters, including a letter and a number')}</p>}
-        {hasCode && <><div className="verification-email"><Mail aria-hidden="true" focusable="false" /><span>{email}</span></div><div className="verification-row"><Field label={t('邮箱验证码', 'Email code')} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" autoFocus={auth !== 'change'} disabled={busy} required /><GameButton variant="secondary" className="resend-code" onClick={() => run(() => auth === 'change' ? service.sendChangePassword() : auth === 'verify' ? service.sendRegistration(email.trim(), password, nickname.trim()) : service.sendReset(email.trim()), () => {setCode(''); setSuccess(t('验证码已发送。', 'Verification code sent.'));})} disabled={busy || resendSeconds > 0}>{resendSeconds > 0 ? cooldownLabel : t('重新发送验证码', 'Resend code')}</GameButton></div></>}
-        {warning && <p className="form-message is-error" role="alert">{warning}</p>}{success && <p className="form-message is-success" role="status">{success}</p>}
+        {auth === 'register' && <Field label={t('昵称', 'Nickname')} name="nickname" value={nickname} onChange={event => setNickname(event.target.value)} autoComplete="nickname" maxLength={64} disabled={busy} required />}
+        {['login', 'register', 'forgot'].includes(auth) && <Field label={t('邮箱', 'Email')} name="email" type="email" error={fieldMessage('email')} value={email} onChange={event => {setEmail(event.target.value); clearFieldError('email');}} spellCheck={false} autoComplete="email" autoFocus disabled={busy} required />}
+        {auth === 'change' && <Field label={t('当前密码', 'Current password')} name="current-password" type="password" error={fieldMessage('current-password')} value={oldPassword} onChange={event => {setOldPassword(event.target.value); clearFieldError('current-password');}} autoComplete="current-password" autoFocus disabled={busy} required {...showPassword} />}
+        {(auth === 'login' || hasNewPassword) && <div className={hasNewPassword ? 'password-fields' : ''}><Field label={auth === 'login' || auth === 'register' ? t('密码', 'Password') : t('新密码', 'New password')} name="password" type="password" value={password} onChange={event => {setPassword(event.target.value); clearFieldError('password');}} autoComplete={auth === 'login' ? 'current-password' : 'new-password'} minLength={auth === 'login' ? undefined : 8} maxLength={auth === 'login' ? undefined : 128} aria-describedby={hasNewPassword ? 'auth-password-rule' : undefined} error={hasNewPassword && passwords.policyError ? t('密码需为 8–128 位，包含英文字母和数字。', 'Use 8–128 characters, including a letter and a number.') : fieldMessage('password')} disabled={busy} required {...showPassword} />{hasNewPassword && <Field label={t('确认密码', 'Confirm password')} name="confirm-password" type="password" value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="new-password" minLength={8} maxLength={128} error={passwords.mismatch ? t('两次密码不一致。', 'The passwords do not match.') : undefined} disabled={busy} required {...showPassword} />}</div>}
+        {hasNewPassword && <p className="password-rule" id="auth-password-rule">{t('8–128 位，包含英文字母和数字', '8–128 characters, including a letter and a number')}</p>}
+        {hasCode && <><div className="verification-email"><Mail aria-hidden="true" focusable="false" /><span>{email}</span></div><div className="verification-row"><Field label={t('邮箱验证码', 'Email code')} name="email-code" error={fieldMessage('email-code')} value={code} onChange={event => {setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearFieldError('email-code');}} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" autoFocus={auth !== 'change'} disabled={busy} required /><GameButton variant="secondary" className="resend-code" onClick={() => run(() => auth === 'change' ? service.sendChangePassword() : auth === 'verify' ? service.sendRegistration(email.trim(), password, nickname.trim()) : service.sendReset(email.trim()), () => {setCode(''); setSuccess(t('验证码已发送。', 'Verification code sent.'));}, 'auth')} disabled={busy || resendSeconds > 0}>{resendSeconds > 0 ? cooldownLabel : t('重新发送验证码', 'Resend code')}</GameButton></div></>}
+        {warning && !fieldError && <p className="form-message is-error" role="alert">{warning}</p>}{success && <p className="form-message is-success" role="status">{success}</p>}
         <div className="auth-submit"><GameButton type="submit" disabled={busy || authIncomplete}>{submitLabel}</GameButton></div>
         <div className="auth-links">
-          {auth === 'login' ? <><button type="button" onClick={() => openAuth('register')} disabled={busy}>{t('注册账户', 'Create account')}</button><button type="button" onClick={() => openAuth('forgot')} disabled={busy}>{t('忘记密码', 'Forgot password')}</button></> : auth === 'verify' ? <button type="button" onClick={() => {setAuth('register'); setError('');}} disabled={busy}>{t('返回修改', 'Edit details')}</button> : auth !== 'change' ? <button type="button" onClick={() => openAuth('login')} disabled={busy}>{t('返回登录', 'Back to sign in')}</button> : null}
+          {auth === 'login' ? <><button type="button" onClick={() => openAuth('register')} disabled={busy}>{t('注册账户', 'Create account')}</button><button type="button" onClick={() => openAuth('forgot')} disabled={busy}>{t('忘记密码', 'Forgot password')}</button></> : auth === 'verify' ? <button type="button" onClick={() => {setAuth('register'); setError(''); setFieldError(null); setDismissedServiceError(snapshot?.error ?? null);}} disabled={busy}>{t('返回修改', 'Edit details')}</button> : auth !== 'change' ? <button type="button" onClick={() => openAuth('login')} disabled={busy}>{t('返回登录', 'Back to sign in')}</button> : null}
         </div>
       </form>
     </Modal>}
     {redeemOpen && user && !auth && <Modal title={t('兑换激活码', 'Redeem activation code')} closeLabel={t('关闭', 'Close')} onClose={closeRedeem} busy={busy} className="license-redeem-dialog">
-      <form className="license-redeem-form" onSubmit={event => {event.preventDefault(); if (!activationCode.trim()) return; void run(() => service.activate(activationCode.trim()), () => {setActivationCode(''); setRedeemOpen(false); setSuccess(t('激活码已兑换。', 'Activation code redeemed.'));});}}>
+      <form className="license-redeem-form" onSubmit={event => {event.preventDefault(); if (!activationCode.trim()) return; void run(() => service.activate(activationCode.trim()), () => {setActivationCode(''); setRedeemOpen(false); setSuccess(t('激活码已兑换。', 'Activation code redeemed.'));}, 'activation');}}>
         {(snapshot.license?.expiresAt ?? snapshot.license?.expires_at) && <dl className="redeem-current-expiry"><dt>{t('当前有效期至', 'Currently valid until')}</dt><dd>{dateLabel(snapshot.license?.expiresAt ?? snapshot.license?.expires_at, language)}</dd></dl>}
-        <Field label={t('激活码', 'Activation code')} value={activationCode} onChange={event => setActivationCode(event.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus disabled={busy} required />
-        {warning && <p className="form-message is-error" role="alert">{warning}</p>}
+        <Field label={t('激活码', 'Activation code')} name="activation-code" error={fieldMessage('activation-code')} value={activationCode} onChange={event => {setActivationCode(event.target.value); clearFieldError('activation-code');}} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus disabled={busy} required />
+        {warning && !fieldError && <p className="form-message is-error" role="alert">{warning}</p>}
         <div className="confirmation-actions"><GameButton variant="secondary" onClick={closeRedeem} disabled={busy}>{t('取消', 'Cancel')}</GameButton><GameButton type="submit" disabled={busy || !activationCode.trim()}>{busy ? t('处理中…', 'Please wait…') : t('兑换', 'Redeem')}</GameButton></div>
       </form>
     </Modal>}
     {snapshot?.bindingPrompt && user && !auth && !removeDevice && !redeemOpen && <Modal title={t('绑定当前设备', 'Link this device')} closeLabel={t('关闭', 'Close')} onClose={() => service.dismissDeviceBinding()} busy={busy} className="device-binding-dialog"><div className="confirmation-message"><Info className="notice-icon info-icon" aria-hidden="true" focusable="false" /><p className="confirmation-copy">{t('是否将当前设备绑定到此账户？', 'Link this device to your account?')}</p></div><p className="binding-capacity">{t('已绑定设备', 'Linked devices')} {snapshot.bindingPrompt.used} / {snapshot.bindingPrompt.maximum}</p>{warning && <p className="form-message is-error" role="alert">{warning}</p>}<div className="confirmation-actions"><GameButton variant="secondary" onClick={() => service.dismissDeviceBinding()} disabled={busy}>{t('暂不绑定', 'Not now')}</GameButton><GameButton onClick={() => run(() => service.bindDevice())} disabled={busy}>{t('确认绑定', 'Link device')}</GameButton></div></Modal>}
     {removeDevice && <Modal title={t('移除设备', 'Remove device')} closeLabel={t('关闭', 'Close')} onClose={() => setRemoveDevice(null)} busy={busy}><div className="confirmation-message"><TriangleAlert className="notice-icon warning-icon" aria-hidden="true" focusable="false" /><p className="confirmation-copy">{t('移除后，该设备将失去授权。学习数据仍保留。', 'This device will lose access to the license. Learning data stays intact.')}</p></div>{warning && <p className="form-message is-error" role="alert">{warning}</p>}<div className="confirmation-actions"><GameButton variant="secondary" onClick={() => setRemoveDevice(null)} disabled={busy}>{t('取消', 'Cancel')}</GameButton><GameButton variant="danger" onClick={() => run(() => service.revokeDevice(removeDevice!), () => setRemoveDevice(null))} disabled={busy}>{t('确认移除', 'Remove device')}</GameButton></div></Modal>}
     {featureNotice && <Modal title={featureNotice === 'new' ? t('开始新项目', 'New Quest') : featureNotice === 'load' ? t('加载项目', 'Load Quest') : t('退出', 'Exit')} closeLabel={t('关闭', 'Close')} onClose={() => setFeatureNotice(null)}><div className="confirmation-message">{featureNotice !== 'exit' && <Info className="notice-icon info-icon" aria-hidden="true" focusable="false" />}<p className="confirmation-copy">{featureNotice === 'exit' ? t('退出 Vibe Improve？', 'Exit Vibe Improve?') : t('此功能尚未接入。', 'This feature is not connected yet.')}</p></div><div className="confirmation-actions">{featureNotice === 'exit' ? <><GameButton variant="secondary" onClick={() => setFeatureNotice(null)}>{t('取消', 'Cancel')}</GameButton><GameButton variant="danger" onClick={() => {const native = nativeBridge(); if (native?.quit) native.quit(); else window.close(); setFeatureNotice(null);}}>{t('退出', 'Exit')}</GameButton></> : <GameButton variant="secondary" onClick={() => setFeatureNotice(null)}>{t('返回', 'Back')}</GameButton>}</div></Modal>}
-  </main>;
+    </main>
+  </>;
 }
 

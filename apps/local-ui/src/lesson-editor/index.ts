@@ -5,3 +5,7 @@ export type {RichEditorToolbarProps} from './RichEditorToolbar';
 export {openMathEditor} from './extensions';
 export {markdownDocument, documentMarkdown} from './markdown';
 export {editorDocument} from './editor-json';
+export {default as ContinuousLessonEditor} from './ContinuousLessonEditor';
+export type {ContinuousLessonEditorHandle, ContinuousLessonEditorProps} from './ContinuousLessonEditor';
+export {lessonBlocksMarkdown} from './canvas-document';
+export type {LessonCanvasInsertion} from './canvas-document';

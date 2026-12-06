@@ -4,7 +4,7 @@ import {mkdir, mkdtemp, writeFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {build} from 'esbuild';
-import {emptyLessonWorkspace, nextLessonWorkspace, resetLessonWorkspace, validateLessonWorkspace} from '../packages/domain/lesson-workspace.mjs';
+import {emptyLessonWorkspace, nextLessonWorkspace, recoverLessonWorkspace, resetLessonWorkspace, validateLessonWorkspace} from '../packages/domain/lesson-workspace.mjs';
 const identity = {projectId: 'proj_12345678-1234-4234-8234-123456789abc', routeId: 'route_one', nodeId: 'node_one'};
 const ref = {id: '12345678-1234-4234-8234-123456789abc', version: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'};
 const document = () => ({...emptyLessonWorkspace(identity), blocks: [
@@ -24,6 +24,7 @@ test('notebook contract preserves cells, scoped references, records and formula 
 });
 test('clearing a route removes authored lesson content and all questions/notes but retains original material placements', () => {
   const original = document();
+  original.blocks[1].galleryId = 'gallery-1';
   original.blocks.push({id: 'math', kind: 'math', latex: 'x^2', collapsed: false, records: []},
     {id: 'link', kind: 'link', url: 'https://example.org', collapsed: false, records: [{id: 'link_note', kind: 'note', title: 'A note', messages: [], collapsed: true}]});
   const cleared = resetLessonWorkspace(original, identity);
@@ -31,12 +32,15 @@ test('clearing a route removes authored lesson content and all questions/notes b
   assert.deepEqual(cleared.blocks.map(block => block.id), ['b2', 'link']);
   assert.deepEqual(cleared.blocks.map(block => block.records), [[], []]);
   assert.deepEqual(cleared.blocks[0].resource, ref);
+  assert.equal(cleared.blocks[0].galleryId, 'gallery-1');
   assert.equal(original.blocks.length, 4);
   assert.equal(original.blocks[1].records.length, 1);
   assert.throws(() => nextLessonWorkspace(cleared, identity, original.revision, original), /LESSON_CONFLICT/);
 });
 test('notebook rejects executable editor nodes, injected attributes, unsafe URLs, dangling sources and duplicate identities', () => {
   const reject = mutate => {const input = document(); mutate(input); assert.throws(() => validateLessonWorkspace(input), /LESSON_INVALID/);};
+  reject(input => input.blocks[0].galleryId = 'gallery-1');
+  reject(input => input.blocks[1].galleryId = '/root');
   reject(input => input.blocks[0].content.content.push({type: 'html', attrs: {html: '<script>bad</script>'}}));
   reject(input => input.blocks[0].content.content[0].attrs = {style: 'position:fixed'});
   reject(input => input.blocks[0].content.content[0].content[0].marks = [{type: 'link', attrs: {href: 'javascript:alert(1)'}}]);
@@ -49,6 +53,25 @@ test('notebook rejects executable editor nodes, injected attributes, unsafe URLs
   reject(input => input.blocks[0].content.content[0].content[0].marks = [{type: 'link', attrs: {href: 'https://user:password@example.org'}}]);
   const tooLarge = document(); tooLarge.blocks = Array.from({length: 501}, (_, index) => ({id: 'b'+index, kind: 'math', latex: 'x', collapsed: false, records: []}));
   assert.throws(() => validateLessonWorkspace(tooLarge), /LESSON_TOO_LARGE/);
+});
+
+test('note conversations retain their own block target across save and recovery', () => {
+  const workspace = document();
+  const question = workspace.blocks[1].records[0];
+  const note = {id: 'note-reference', kind: 'note', title: 'Reasoning', collapsed: false, messages: []};
+  workspace.blocks[1].records.push(note);
+  question.noteId = note.id;
+  const saved = nextLessonWorkspace(emptyLessonWorkspace(identity), identity, 0, workspace);
+  const resumed = recoverLessonWorkspace(saved, identity);
+  assert.equal(resumed.blocks[1].records[0].noteId, note.id);
+  assert.equal(resumed.blocks[1].records[0].messages[0].status, 'incomplete');
+  note.noteId = note.id;
+  assert.throws(() => validateLessonWorkspace(workspace), /LESSON_INVALID/);
+  delete note.noteId;
+  workspace.blocks[1].records.pop();
+  assert.throws(() => validateLessonWorkspace(workspace), /LESSON_INVALID/);
+  workspace.blocks[0].records.push(note);
+  assert.throws(() => validateLessonWorkspace(workspace), /LESSON_INVALID/);
 });
 
 test('web note anchors survive workspace saves and reject unsafe or mixed source selectors', () => {
@@ -82,7 +105,8 @@ test('native notebook restart, conflict, resource isolation and byte-range previ
   const validator = join(run, 'lesson.js');
   await build({entryPoints: ['packages/domain/lesson-workspace.mjs'], bundle: true, format: 'iife', globalName: 'VibeLesson', platform: 'neutral', target: 'es2022', outfile: validator});
   const main = join(run, 'main.swift'), binary = join(run, 'notebook');
-  await writeFile(join(run, 'workspace.json'), JSON.stringify(document()));
+  const attributed=document();attributed.blocks[1].records[0].messages[0].provider='claude-code';
+  await writeFile(join(run, 'workspace.json'), JSON.stringify(attributed));
   await writeFile(main, String.raw`import Foundation
 let base = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let initial = CommandLine.arguments[2] == "initial"
@@ -122,6 +146,7 @@ if initial {
     check(reopened["revision"] as? Int == 2)
     let blocks = reopened["blocks"] as! [[String: Any]], record = (blocks[1]["records"] as! [[String: Any]])[0]
     check((record["messages"] as! [[String: Any]])[0]["status"] as? String == "incomplete")
+    check((record["messages"] as! [[String: Any]])[0]["provider"] as? String == "claude-code")
     check(try store.agentContext(["projectId": project, "routeId": "route_one", "nodeId": "node_one"], expectedRevision: 2)["workspace"] != nil)
     do { _ = try store.agentContext(["projectId": project, "routeId": "route_one", "nodeId": "node_one"], expectedRevision: 1); preconditionFailure("Stale AI snapshot accepted") } catch LessonError.conflict {}
 }

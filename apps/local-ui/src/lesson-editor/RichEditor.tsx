@@ -114,7 +114,8 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || JSON.stringify(value) === JSON.stringify(editor.getJSON())) return;
-    try {editor.commands.setContent(value, {emitUpdate: false, errorOnInvalidContent: true});}
+    // Workspace snapshots (including a split at a newly inserted material) have their own undo history.
+    try {editor.chain().setMeta('addToHistory', false).setContent(value, {emitUpdate: false, errorOnInvalidContent: true}).run();}
     catch {setNotice(t('内容格式无法显示，已保留当前内容。', 'This content format cannot be displayed. The current content was retained.'));}
   }, [editor, value]);
 
@@ -181,7 +182,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
     {notice && <div className="lesson-rich-notice" role="status">{notice}<button type="button" onClick={() => setNotice('')} aria-label={t('关闭提示', 'Dismiss notice')}>×</button></div>}
     {draft && <Modal title={t('公式', 'Formula')} closeLabel={t('关闭', 'Close')} onClose={() => setDraft(null)} className="lesson-rich-dialog" explicitClose>
       <GameSelect value={display ? 'block' : 'inline'} onChange={value => setDisplay(value === 'block')} aria-label={t('公式形式', 'Formula layout')} options={[{value: 'inline', label: t('行内公式', 'Inline formula')}, {value: 'block', label: t('独立公式', 'Display formula')}]}/>
-      <label className="lesson-rich-field"><span>LaTeX</span><textarea value={formula} onChange={event => {setFormula(event.target.value); setMathError('');}} placeholder="E = mc^2" spellCheck={false} onKeyDown={event => {event.stopPropagation(); if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {event.preventDefault(); saveMath();}}}/></label>
+      <label className="lesson-rich-field"><span>LaTeX</span><textarea name="latex-formula" autoComplete="off" value={formula} onChange={event => {setFormula(event.target.value); setMathError('');}} placeholder="E = mc^2" spellCheck={false} onKeyDown={event => {event.stopPropagation(); if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {event.preventDefault(); saveMath();}}}/></label>
       <div className="lesson-rich-math-preview" aria-label={t('公式预览', 'Formula preview')}>{preview.html ? <span dangerouslySetInnerHTML={{__html: preview.html}}/> : <span>{preview.error || t('预览', 'Preview')}</span>}</div>
       <p className="lesson-rich-form-error" role="status">{mathError || preview.error}</p>
       <div className="lesson-rich-dialog-actions"><GameButton variant="secondary" onClick={() => setDraft(null)}>{t('取消', 'Cancel')}</GameButton><GameButton onClick={saveMath} disabled={!formula.trim()}>{t('保存公式', 'Save formula')}</GameButton></div>

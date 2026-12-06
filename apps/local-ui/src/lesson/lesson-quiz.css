@@ -1,0 +1,80 @@
+/* The quiz is a focused reading view on the same paper, not another game board. */
+.lesson-quiz {
+  flex:1;min-height:0;overflow:auto;
+  background:var(--nb-paper,#fdfbf5);color:var(--nb-ink,#2d382f);
+  scrollbar-color:var(--nb-line-strong,#c8bfa9) transparent;
+  scrollbar-width:thin;overscroll-behavior:contain;
+}
+.lesson-quiz-wrap {max-width:744px;margin:auto;padding:28px clamp(18px,4vw,32px) 56px}
+.lesson-quiz-sheet {margin-top:15px;min-width:0}
+.lesson-quiz-head {padding:9px 0 19px;border-bottom:1px solid var(--nb-edge,#ddd6c4)}
+.lesson-quiz-head > span,.lesson-quiz-status,.lesson-quiz-mark b {
+  display:flex;align-items:center;gap:7px;
+}
+.lesson-quiz-head > span {color:var(--nb-muted,#646756);font-size:12px;font-weight:500}
+.lesson-quiz-head h2 {margin:9px 0 5px;font-size:27px;font-weight:650;line-height:1.35;letter-spacing:-.018em}
+.lesson-quiz-head progress {
+  display:block;width:100%;height:7px;margin-top:15px;
+  appearance:none;border:0;border-radius:4px;overflow:hidden;accent-color:var(--nb-green-dark,#36553b);background:var(--nb-edge,#ddd6c4)
+}
+.lesson-quiz-head progress::-webkit-progress-bar {background:var(--nb-edge,#ddd6c4)}
+.lesson-quiz-head progress::-webkit-progress-value {background:var(--nb-green-dark,#36553b)}
+.lesson-quiz-head progress::-moz-progress-bar {background:var(--nb-green-dark,#36553b)}
+.lesson-quiz-body {padding:23px 0;overflow-wrap:anywhere;font-size:14px;line-height:1.7}
+.lesson-quiz-body h3 {margin:0 0 13px;font-size:17px;font-weight:650;line-height:1.45}
+.lesson-quiz-body button:disabled {opacity:.48;cursor:default}
+.lesson-quiz-sources {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+.lesson-quiz-sources button,.lesson-quiz-options button {
+  border:1px solid var(--nb-line-strong,#c8bfa9);border-radius:6px;
+  background:var(--nb-paper,#fdfbf5);color:var(--nb-ink,#2d382f);
+  text-align:left;padding:13px 15px;line-height:1.55
+}
+.lesson-quiz-sources button {
+  display:grid;grid-template-columns:24px minmax(0,1fr);align-content:start;align-items:center;gap:7px 9px
+}
+.lesson-quiz-sources svg {width:20px;height:20px;color:var(--nb-green,#486b4e)}
+.lesson-quiz-sources strong {font-size:15px;font-weight:650}
+.lesson-quiz-sources small {grid-column:1/-1;color:var(--nb-muted,#646756);font-size:13px;font-weight:400}
+.lesson-quiz-sources button:not(:disabled):hover,.lesson-quiz-options button:not(:disabled):hover,
+.lesson-quiz-sources button[aria-pressed=true],.lesson-quiz-options button[aria-pressed=true] {
+  border-color:var(--nb-green,#486b4e);background:var(--nb-tint,#f0f4eb)
+}
+.lesson-quiz-sources button[aria-pressed=true],.lesson-quiz-options button[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--nb-green,#486b4e)}
+.lesson-quiz-options {display:grid;gap:8px}
+.lesson-quiz-options button {display:flex;align-items:baseline;gap:10px}
+.lesson-quiz-options b {
+  display:inline-grid;place-items:center;flex:none;min-width:25px;height:25px;
+  background:var(--nb-soft,#e5eddd);color:var(--nb-green-dark,#36553b);border-radius:4px;font-size:12px;font-weight:650
+}
+.lesson-quiz-body :is(.lesson-quiz-question,.lesson-quiz-review p,.lesson-quiz-review h3,.lesson-quiz-options button) {white-space:pre-wrap}
+.lesson-quiz-body .lesson-quiz-question {font-size:19px;line-height:1.55;margin:12px 0 18px}
+.lesson-quiz-body textarea {
+  display:block;box-sizing:border-box;width:100%;min-height:145px;resize:vertical;
+  background:var(--nb-paper,#fdfbf5);color:var(--nb-ink,#2d382f);
+  border:1px solid var(--nb-line-strong,#c8bfa9);border-radius:6px;
+  font:inherit;padding:12px
+}
+.lesson-quiz-body textarea:focus-visible {box-shadow:inset 0 0 0 1px var(--nb-green,#486b4e)}
+.lesson-quiz-actions {display:flex;flex-wrap:wrap;align-items:center;gap:9px;border-top:1px solid var(--nb-edge,#ddd6c4);margin-top:22px;padding-top:13px}
+.lesson-quiz-actions > .game-button {margin-left:auto}
+.lesson-quiz-link,.lesson-quiz-status button {display:inline-flex;align-items:center;min-height:32px;padding:5px 7px;border:0;border-radius:5px;background:none;color:var(--nb-green-dark,#36553b);font-size:13px;font-weight:550}
+.lesson-quiz-link:not(:disabled):hover,.lesson-quiz-status button:hover {background:var(--nb-soft,#e5eddd)}
+.lesson-quiz-status,.lesson-quiz-error {margin-top:14px;padding:9px 12px;border:1px solid var(--nb-edge,#ddd6c4);border-radius:6px;background:var(--nb-tint,#f0f4eb);font-size:13px}
+.lesson-quiz-status svg {animation:lesson-quiz-spin 1.2s linear infinite;flex:none}
+.lesson-quiz-status button {margin-left:auto}
+.lesson-quiz-error {color:var(--nb-danger,#994b3e);background:#f8e9e2}
+.lesson-quiz-label {color:var(--nb-muted,#646756);font-size:12px;font-weight:550}
+.lesson-quiz-summary {margin:0 0 18px;padding:13px 15px;background:var(--nb-soft,#e5eddd);border:1px solid var(--nb-edge,#ddd6c4);border-radius:6px;color:var(--nb-green-dark,#36553b);font-weight:650}
+.lesson-quiz-review + .lesson-quiz-review {border-top:1px solid var(--nb-edge,#ddd6c4);padding-top:17px;margin-top:17px}
+.lesson-quiz-review h3 {margin:0 0 10px;font-size:16px}
+.lesson-quiz-review p {margin:10px 0;line-height:1.65}
+.lesson-quiz-review p > b {display:flex;align-items:center;font-size:12px;color:var(--nb-muted,#646756);font-weight:600}
+.lesson-quiz-mark {background:#f5e8d4;color:#77542f;border:1px solid #e0c6a8;padding:9px 11px;border-radius:5px}
+.lesson-quiz-mark.passed {background:#eaf1e4;color:#365b3b;border-color:#c5d6bc}
+.lesson-quiz-mark b {color:inherit!important}
+.lesson-quiz-self {display:flex;align-items:center;gap:8px;color:var(--nb-muted,#646756);font-size:13px}
+.lesson-quiz-self button {border:1px solid var(--nb-edge,#ddd6c4);background:var(--nb-paper,#fdfbf5);border-radius:5px;color:var(--nb-green-dark,#36553b);padding:6px 10px;font-size:13px}
+.lesson-quiz-self button:hover {background:var(--nb-soft,#e5eddd)}
+@keyframes lesson-quiz-spin {to{transform:rotate(360deg)}}
+@media(max-width:579px){.lesson-quiz-wrap{padding-top:17px}.lesson-quiz-head h2{font-size:23px}}
+@media(prefers-reduced-motion:reduce){.lesson-quiz-status svg{animation-duration:2.5s}}

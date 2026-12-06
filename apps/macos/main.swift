@@ -267,7 +267,7 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let prefs = String(decoding: prefsData, as: UTF8.self)
         let deviceNameData = try! JSONSerialization.data(withJSONObject: Host.current().localizedName ?? ProcessInfo.processInfo.hostName, options: [.fragmentsAllowed])
         let deviceName = String(decoding: deviceNameData, as: UTF8.self)
-        let script = "window.vibeNative={inlineWeb:true,inlineWebNotes:true,deviceId:'\(deviceId)',deviceName:\(deviceName),preferences:\(prefs),setPreferences:function(p){window.webkit.messageHandlers.vibeNative.postMessage({action:'preferences',value:p})},log:function(e){window.webkit.messageHandlers.vibeNative.postMessage({action:'log',value:e})},quit:function(){window.webkit.messageHandlers.vibeNative.postMessage({action:'quit'})},clock:{sample:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clock'})}},agents:{request:function(action,value){return window.webkit.messageHandlers.vibeAgents.postMessage({action:action,value:value||{}})}},projects:{request:function(action,value){return window.webkit.messageHandlers.vibeProjects.postMessage({action:action,value:value||{}})}},session:{read:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'read'})},write:function(value){return window.webkit.messageHandlers.vibeSession.postMessage({action:'write',value:value})},clear:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clear'})}}};"
+        let script = "window.vibeNative={inlineWeb:true,inlineWebNotes:true,inlineWebQuotes:true,deviceId:'\(deviceId)',deviceName:\(deviceName),preferences:\(prefs),setPreferences:function(p){window.webkit.messageHandlers.vibeNative.postMessage({action:'preferences',value:p})},log:function(e){window.webkit.messageHandlers.vibeNative.postMessage({action:'log',value:e})},quit:function(){window.webkit.messageHandlers.vibeNative.postMessage({action:'quit'})},clock:{sample:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clock'})}},agents:{request:function(action,value){return window.webkit.messageHandlers.vibeAgents.postMessage({action:action,value:value||{}})}},projects:{request:function(action,value){return window.webkit.messageHandlers.vibeProjects.postMessage({action:action,value:value||{}})}},session:{read:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'read'})},write:function(value){return window.webkit.messageHandlers.vibeSession.postMessage({action:'write',value:value})},clear:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clear'})}}};"
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         inlineBrowser = InlineLessonBrowserController(host: webView, onState: { [weak view = webView] id, state in
@@ -404,6 +404,14 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
             inlineBrowser?.remove(id)
             replyHandler(NSNull(), nil)
+            return
+        }
+        if action == "browser.inline.selection" {
+            guard Set(value.keys) == ["id"], let id = value["id"] as? String, UUID(uuidString: id) != nil else {
+                replyHandler(nil, "BROWSER_INLINE_UNAVAILABLE"); return
+            }
+            if let selection = inlineBrowser?.selection(id) { replyHandler(selection, nil) }
+            else { replyHandler(NSNull(), nil) }
             return
         }
         if ["browser.inline.notes", "browser.inline.note.begin", "browser.inline.note.resolve"].contains(action) {

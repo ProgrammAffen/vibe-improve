@@ -31,6 +31,14 @@ invalid["viewport"] = ["width": 0, "height": 800]
 precondition(InlineBrowserPlacement(invalid) == nil)
 invalid["viewport"] = ["width": true, "height": 800] as [String:Any]
 precondition(InlineBrowserPlacement(invalid) == nil)
+
+let legacy: [String:Any] = ["id": UUID().uuidString, "language": "en", "notes": [[String:Any]]()]
+precondition(InlinePageAnnotations.Configuration(legacy)?.canQuote == false)
+var quoting = legacy
+quoting["canQuote"] = true
+precondition(InlinePageAnnotations.Configuration(quoting)?.canQuote == true)
+quoting["canQuote"] = NSNumber(value: 1)
+precondition(InlinePageAnnotations.Configuration(quoting) == nil)
 `);
   const executable = join(run, 'inline-lesson-browser');
   const sources = ['apps/macos/BrowserAddress.swift', 'apps/macos/InlineLessonBrowser.swift', 'apps/macos/InlinePageAnnotations.swift'];

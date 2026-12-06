@@ -1,0 +1,8 @@
+.notebook-chat-content {display:flex;flex-direction:column;gap:16px;min-width:0}
+.notebook-chat-content > * {min-width:0}
+.notebook-draft-list {display:flex;align-items:center;gap:8px;padding:4px 14px;color:var(--nb-muted);font-size:12px;flex:none}
+.notebook-draft-list label {white-space:nowrap}
+.notebook-draft-list .game-select {flex:1;min-width:0}
+.notebook-earlier {align-self:center;font-size:12px;padding:6px;max-width:100%;white-space:normal}
+.notebook-sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+.notebook-inline-message,.notebook-note-index-row {content-visibility:auto;contain-intrinsic-size:auto 56px}

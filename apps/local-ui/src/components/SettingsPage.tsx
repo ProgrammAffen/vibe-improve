@@ -78,11 +78,11 @@ function SettingRow({item, language, id}: {item: SettingsItem; language: Languag
   if (item.kind === 'action') return <GameButton variant="secondary" className="camp-action" leadingIcon={<Icon focusable="false"/>} onClick={item.onAction} disabled={item.disabled} data-setting-id={item.id}>{label}</GameButton>;
   return <div className={`camp-row camp-row-${item.kind}`} data-setting-id={item.id}>
     <Plate kind="row" />
-    <div className="camp-row-label"><Icon aria-hidden="true" /><label id={`${id}-label`} htmlFor={item.kind === 'select' || item.kind === 'range' ? id : undefined}>{label}</label></div>
+    <div className="camp-row-label"><Icon aria-hidden="true" /><label id={`${id}-label`} htmlFor={item.kind === 'select' || item.kind === 'range' || item.kind === 'switch' ? id : undefined}>{label}</label></div>
     <div className="camp-row-control">
       {item.kind === 'select' && <GameSelect className="camp-select" id={id} aria-labelledby={`${id}-label`}
         value={item.value} options={item.options} disabled={item.disabled} onChange={item.onChange}/>}
-      {item.kind === 'switch' && <GameToggle label={label} checked={item.value} disabled={item.disabled} onChange={item.onChange}/>}
+      {item.kind === 'switch' && <GameToggle id={id} label={label} labelId={`${id}-label`} checked={item.value} disabled={item.disabled} onChange={item.onChange}/>}
       {item.kind === 'range' && <div className="camp-volume"><input id={id} type="range" min="0" max="100" value={item.value} disabled={item.disabled} onChange={event => item.onChange(Number(event.target.value))} /><output htmlFor={id}>{item.value}%</output></div>}
       {item.kind === 'text' && <span className="camp-account-name">{item.value}</span>}
     </div>

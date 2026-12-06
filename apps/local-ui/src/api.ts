@@ -7,7 +7,7 @@ import {passwordValid} from './password-validation';
 
 declare global {
   interface Window {
-    vibeNative?: {agents?: {request: (action: string, value?: Record<string,unknown>) => Promise<unknown>}; projects?: {request: (action: string, value?: Record<string,unknown>) => Promise<unknown>}; inlineWeb?: boolean; inlineWebNotes?: boolean; clock?: {sample: () => Promise<ClockSample>}; deviceId: string; deviceName?: string; preferences: Record<string, unknown>; setPreferences: (value: Record<string, unknown>) => void; quit: () => void; log?: (entry: DiagnosticEntry) => void; session?: {read: () => Promise<unknown>; write: (value: unknown) => Promise<unknown>; clear: () => Promise<unknown>}};
+    vibeNative?: {agents?: {request: (action: string, value?: Record<string,unknown>) => Promise<unknown>}; projects?: {request: (action: string, value?: Record<string,unknown>) => Promise<unknown>}; inlineWeb?: boolean; inlineWebNotes?: boolean; inlineWebQuotes?: boolean; clock?: {sample: () => Promise<ClockSample>}; deviceId: string; deviceName?: string; preferences: Record<string, unknown>; setPreferences: (value: Record<string, unknown>) => void; quit: () => void; log?: (entry: DiagnosticEntry) => void; session?: {read: () => Promise<unknown>; write: (value: unknown) => Promise<unknown>; clear: () => Promise<unknown>}};
   }
 }
 export type Snapshot = {
@@ -416,7 +416,7 @@ async function operation<T>(name: DiagnosticOperation, action: () => Promise<T>)
     span.succeed();
     return result;
   }
-  catch (cause) {span.fail(cause); const error = new Error(message(cause)); publish({error: error.message}); throw error;}
+  catch (cause) {span.fail(cause); const error = Object.assign(new Error(message(cause)), {code: diagnoseError(cause).resultCode}); publish({error: error.message}); throw error;}
   finally {activeOperation = undefined; publish({busy: false}); scheduleSessionExpiry();}
 }
 async function authRequest(stage: string, action: () => Promise<any>, name?: DiagnosticOperation): Promise<any> {

@@ -145,9 +145,14 @@ final class ResourceLibrary {
         var invalidLines: [Int] = []
         var skipped = 0
         var scanLimited = false
+        var selected: [ResourceSelection] = []
+        mutating func select(_ ref: ResourceSelection) {
+            if !selected.contains(ref) { selected.append(ref) }
+        }
         var json: [String: Any] {
             ["added": added, "duplicates": duplicates, "overLimit": overLimit, "invalidLines": invalidLines,
-             "skipped": skipped, "scanLimited": scanLimited]
+             "skipped": skipped, "scanLimited": scanLimited,
+             "selected": selected.map { ["id": $0.id, "version": $0.version] }]
         }
     }
 
@@ -306,7 +311,11 @@ final class ResourceLibrary {
             let byteMatch: (LearningResource) -> Bool = {
                 !$0.removed && ($0.draftID == nil || $0.draftID == draftID) && $0.origin == item.origin && $0.stamp == item.stamp
             }
-            if present.contains(where: byteMatch) { report.duplicates += 1; continue }
+            if let matching = present.first(where: byteMatch) {
+                report.duplicates += 1
+                if scope != nil { report.select(matching.ref) }
+                continue
+            }
             let existing = document.items.firstIndex {
                 byteMatch($0) && (item.fromTutorialSearch != true || $0.fromTutorialSearch == true && $0.status == .ready)
             }
@@ -349,6 +358,7 @@ final class ResourceLibrary {
             present.append(admitted)
             if item.isLink { links += 1 } else { files += 1 }
             report.added += 1
+            if scope != nil { report.select(admitted.ref) }
         }
         if let draft { document.draft = draft }
         return jobs

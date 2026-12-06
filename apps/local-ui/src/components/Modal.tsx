@@ -7,6 +7,7 @@ type Props = {title: string; onClose: () => void; children: ReactNode; closeLabe
 export default function Modal({title, onClose, children, closeLabel, busy = false, className = '', focusHeading = false, explicitClose = false}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const focusRequest = useRef<{title: string; heading: boolean; pending: boolean}>({title, heading: focusHeading, pending: true});
   const canDismiss = !busy && !explicitClose;
   const close = useRef(onClose);
   close.current = onClose;
@@ -14,17 +15,23 @@ export default function Modal({title, onClose, children, closeLabel, busy = fals
     const element = dialog.current;
     if (!element) return;
     const previousFocus = document.activeElement as HTMLElement | null;
+    focusRequest.current.pending = true;
     element.showModal();
-    if (focusHeading) element.querySelector<HTMLElement>('h2')?.focus({preventScroll: true});
-    else element.querySelector<HTMLInputElement>('input:not([disabled])')?.focus();
     return () => {
       element.close();
-      previousFocus?.focus();
+      if (previousFocus?.isConnected) previousFocus.focus();
     };
   }, []);
   useEffect(() => {
-    if (!focusHeading && dialog.current?.open) dialog.current.querySelector<HTMLInputElement>('input:not([disabled])')?.focus();
-  }, [title, focusHeading]);
+    const request = focusRequest.current;
+    if (request.title !== title || request.heading !== focusHeading) focusRequest.current = {title, heading: focusHeading, pending: true};
+    const element = dialog.current;
+    if (!element?.open || busy || !focusRequest.current.pending) return;
+    focusRequest.current.pending = false;
+    if (focusHeading) element.querySelector<HTMLElement>('h2')?.focus({preventScroll: true});
+    else (element.querySelector<HTMLInputElement>('input[data-modal-autofocus="true"]:not([disabled])')
+      ?? element.querySelector<HTMLInputElement>('input:not([disabled])'))?.focus();
+  }, [title, focusHeading, busy]);
   return <dialog ref={dialog} className={`stone-dialog ${className}`} aria-labelledby={titleId}
     onCancel={event => {event.preventDefault(); if (canDismiss) close.current();}}
     onClick={event => {if (event.target === dialog.current && canDismiss) close.current();}}>

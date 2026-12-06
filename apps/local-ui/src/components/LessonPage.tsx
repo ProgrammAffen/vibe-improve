@@ -1,3 +1,4 @@
+import type {MapTheme} from '../../../../packages/map-layout/index.mjs';
 import {lazy, Suspense, useEffect, useRef} from 'react';
 import {ArrowLeft, Clock3} from 'lucide-react';
 import type {RouteChapter, RouteNode} from '../../../../packages/domain/route-validation.mjs';
@@ -11,6 +12,8 @@ const NotebookLesson = lazy(() => import('./NotebookLesson'));
 
 export type LessonPageProps = {
   chapter: RouteChapter;
+  theme?: MapTheme;
+  lessonNumber?: string;
   node: RouteNode;
   language: Language;
   projectId?: string;
