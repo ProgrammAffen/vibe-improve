@@ -1,5 +1,6 @@
 import type {Language} from '../i18n';
 import type {LessonAgentInput,LessonAgentJob} from './types';
+import {PROVIDERS} from '../agents/domain';
 
 const states=new Set(['pending','completed','failed','cancelled']);
 const identifier=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
@@ -36,7 +37,8 @@ function parseJob(value:unknown,expectedId:string):LessonAgentJob{
   const job=value as Record<string,unknown>;
   if(job.id!==expectedId||!states.has(String(job.state))||typeof job.text!=='string'||job.text.length>1024*1024||
     (job.editText!==undefined&&(job.state!=='completed'||typeof job.editText!=='string'||job.editText.length>1024*1024))||
-    (job.stage!==undefined&&typeof job.stage!=='string')||(job.errorCode!==undefined&&typeof job.errorCode!=='string'))throw new Error('LESSON_AGENT_RESPONSE_INVALID');
+    (job.stage!==undefined&&typeof job.stage!=='string')||(job.errorCode!==undefined&&typeof job.errorCode!=='string')||
+    (job.provider!==undefined&&!PROVIDERS.some(provider=>provider.id===job.provider)))throw new Error('LESSON_AGENT_RESPONSE_INVALID');
   return job as LessonAgentJob;
 }
 async function request(action:string,value:Record<string,unknown>){

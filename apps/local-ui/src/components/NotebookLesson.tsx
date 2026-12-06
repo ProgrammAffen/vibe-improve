@@ -3,6 +3,7 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import {
   ArrowDown,
   ArrowLeft,
+  Bot,
   Check,
   CircleCheck,
   ClipboardCheck,
@@ -23,6 +24,7 @@ import {
   PanelRightOpen,
   Images,
   FileText,
+  Gem,
   LoaderCircle,
   MessageCircle,
   Paperclip,
@@ -34,6 +36,7 @@ import {
   StickyNote,
   Target,
   Undo2,
+  UserRound,
   X,
 } from "lucide-react";
 import type {MapTheme} from '../../../../packages/map-layout/index.mjs';
@@ -157,6 +160,17 @@ function Reply({ text, language }: { text: string; language: Language }) {
   const value = useMemo(() => markdownDocument(text), [text]);
   return <RichEditor value={value} language={language} readOnly />;
 }
+const agentAssetRoot=import.meta.env.BASE_URL+"assets/images/";
+function MessageIdentity({message,language,pendingProvider}:{message:LessonMessage;language:Language;pendingProvider?:string|null}) {
+  // Older notebooks did not store who answered. Never relabel an old reply with the currently selected agent.
+  const provider=PROVIDERS.find(value=>value.id===(message.provider??(message.status==="pending"?pendingProvider:undefined)));
+  return message.role==="user"?<>
+    <span className="notebook-user-mark"><UserRound aria-hidden="true"/></span>{translate(language,"我","You")}
+  </>:<>
+    <span className="notebook-agent-mark">{provider?<img src={agentAssetRoot+provider.icon} alt=""/>:<Bot aria-hidden="true"/>}</span>
+    {provider?.name??translate(language,"智能体","Agent")}
+  </>;
+}
 function downloadDraft(value: unknown) {
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
@@ -272,7 +286,7 @@ export default function NotebookLesson({
   const [viewportWidth,setViewportWidth]=useState(()=>window.innerWidth);
   const [resizing,setResizing]=useState(false);
   const stacked = viewportWidth < 580;
-  const defaultChatWidth = viewportWidth <= 820 ? 39 : 28;
+  const defaultChatWidth = viewportWidth <= 820 ? 39 : 34;
   const resizeValue = stacked ? chatHeight : chatWidth ?? defaultChatWidth;
   const resizeMinimum = stacked ? 36 : 24;
   const resizeMaximum = stacked ? 68 : 48;
@@ -582,11 +596,12 @@ export default function NotebookLesson({
     messageId: string,
     text: string,
     status: LessonMessage["status"],
+    provider?: ProviderId,
   ) {
     changeRecord(blockId, recordId, (record) => ({
       ...record,
       messages: record.messages.map((message) =>
-        message.id === messageId ? { ...message, text, status } : message,
+        message.id === messageId ? { ...message, text, status, ...(provider?{provider}:{}) } : message,
       ),
     }));
   }
@@ -683,6 +698,7 @@ export default function NotebookLesson({
               : value.state === "pending"
                 ? "pending"
                 : "incomplete",
+            value.provider,
           );
           setWorkingStage(value.stage === 'thinking' ? t('正在思考…', 'Thinking…') : value.stage === 'connecting' ? t('正在连接智能体…', 'Connecting to agent…') : t('正在回答…', 'Responding…'));
         },
@@ -735,6 +751,7 @@ export default function NotebookLesson({
             pending.messageId,
             result.text,
             "incomplete",
+            result.provider,
           );
       }
     } catch {
@@ -1026,7 +1043,7 @@ export default function NotebookLesson({
             <button className="notebook-inline-action" onClick={()=>openNote(block.id,record.id)}><Maximize2/>{t("编辑完整笔记","Edit full note")}</button>
           </> : <>
             <div className="notebook-thread-preview">{record.messages.length>8&&<p className="notebook-muted">{t("较早消息可在对话中查看","Earlier messages are available in the conversation")} · {record.messages.length-8}</p>}{record.messages.slice(-8).map(message=><div className={`notebook-inline-message is-${message.role}`} key={message.id}>
-              <small>{message.role==="user"?t("我","You"):t("智能体","Agent")}</small>
+              <span className="notebook-message-meta"><MessageIdentity message={message} language={language} pendingProvider={plan?.provider}/></span>
               <Reply text={message.text || (message.status==="pending"?t("正在回答…","Responding…"):t("回复未完成","Incomplete reply"))} language={language}/>
             </div>)}</div>
             <button className="notebook-inline-action" onClick={()=>{setNoteFocus(record.noteId?{blockId:block.id,recordId:record.noteId}:null);setSelection({blockId:block.id,recordId:record.id});setChatTab("chat");setChatHidden(false);requestAnimationFrame(()=>input.current?.focus());}}>{t("继续追问","Follow up")}</button>
@@ -1047,6 +1064,8 @@ export default function NotebookLesson({
     const {Icon,label}=materialType(block,item,isGallery?group.length:0);
     const groupEnd=isGallery?current.blocks.indexOf(group.at(-1)!):index;
     return <article className={`notebook-cell notebook-cell--${block.kind}${expanded?" notebook-reader-expanded":""}`}
+      data-compact-row={block.collapsed&&!expanded&&!isGallery&&!block.records.length&&expandable||undefined}
+      data-material-format={item?.format}
       onDragOver={event=>{if(dragging)event.preventDefault();}}
       onDrop={event=>{if(dragging){event.preventDefault();move(dragging,index);setDragging(null);}}}>
       <div className="notebook-cell-header">
@@ -1057,7 +1076,7 @@ export default function NotebookLesson({
           <small className="notebook-material-type">{label}</small>
         </div>
         <div className="notebook-cell-actions">
-          {expandable && <button title={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} aria-label={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} onClick={()=>toggleReader(block.id)}>{expanded?<ArrowLeft/>:<Maximize2/>}</button>}
+          {expandable && <button title={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} aria-label={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} className="notebook-reader-action" onClick={()=>toggleReader(block.id)}>{expanded?<ArrowLeft/>:<Maximize2/>}{block.collapsed&&!expanded&&<span>{t("查看","View")}</span>}</button>}
           {!expanded && <>
             <GameSelect className="notebook-material-menu" value="" valueLabel={t('更多','More')} leadingIcon={<Ellipsis/>} minMenuWidth={162} aria-label={t('资料更多操作','More material actions')} disabled={working} options={[
               {value:'up',label:t('上移','Move up'),disabled:index===0},
@@ -1100,11 +1119,12 @@ export default function NotebookLesson({
             <ArrowLeft />
             {t("返回地图", "Back to map")}
           </button>
-          <div className="notebook-chapter-path"><span title={chapter.title}>{chapter.title}</span>{lessonNumber&&<><ChevronRight aria-hidden="true"/><b>{lessonNumber}</b></>}</div>
+          <div className="notebook-chapter-path"><span title={chapter.title}>{chapter.title}</span></div>
         </nav>
         <div className="notebook-heading">
+          {lessonNumber&&<span className="notebook-section-medallion">{lessonNumber}</span>}
           <h1 title={node.title}>{node.title}</h1>
-          <span className="notebook-lesson-meta">{node.requirement==='optional'?t('选学','Elective'):t('必学','Required')}<Clock3 aria-hidden="true"/>{node.estimatedMinutes}{t(' 分钟',' min')}</span>
+          <span className="notebook-lesson-meta">{node.estimatedMinutes}{t(' 分钟',' min')} · {node.requirement==='optional'?t('选学','Elective'):t('必学','Required')}</span>
         </div>
         <div className="notebook-save">
           <span
@@ -1257,14 +1277,15 @@ export default function NotebookLesson({
           aria-label={t("智能体对话", "Agent conversation")}
         >
           <header className="notebook-chat-heading">
-            <div className="notebook-chat-tabs" role="tablist" aria-label={t("助手视图","Assistant view")}
-              onKeyDown={event=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;event.preventDefault();const next=event.key==="Home"?"chat":event.key==="End"?"notes":chatTab==="chat"?"notes":"chat";setChatTab(next);document.getElementById(tabId+"-"+next)?.focus();}}>
-              <button id={tabId+"-chat"} role="tab" aria-controls={tabId+"-panel-chat"} tabIndex={chatTab==="chat"?0:-1} aria-selected={chatTab==="chat"} onClick={()=>setChatTab("chat")}><MessageCircle/>{t("对话","Chat")}</button>
-              <button id={tabId+"-notes"} role="tab" aria-controls={tabId+"-panel-notes"} tabIndex={chatTab==="notes"?0:-1} aria-selected={chatTab==="notes"} onClick={()=>setChatTab("notes")}><StickyNote/>{t("笔记","Notes")} <small>{records.filter(value=>value.record.kind==="note").length}</small></button>
-            </div>
+            <div className="notebook-assistant-title"><Gem aria-hidden="true"/>{t("学习助手","Study assistant")}</div>
             <button title={t("智能体设置","Agent settings")} aria-label={t("智能体设置","Agent settings")} aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(!settingsOpen)}><Settings2/></button>
             <button title={t("收起助手","Hide assistant")} aria-label={t("收起助手","Hide assistant")} onClick={()=>setChatHidden(true)}><PanelRightClose/></button>
           </header>
+          <div className="notebook-chat-tabs" role="tablist" aria-label={t("助手视图","Assistant view")}
+              onKeyDown={event=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;event.preventDefault();const next=event.key==="Home"?"chat":event.key==="End"?"notes":chatTab==="chat"?"notes":"chat";setChatTab(next);document.getElementById(tabId+"-"+next)?.focus();}}>
+              <button id={tabId+"-chat"} role="tab" aria-controls={tabId+"-panel-chat"} tabIndex={chatTab==="chat"?0:-1} aria-selected={chatTab==="chat"} onClick={()=>setChatTab("chat")}><MessageCircle/>{t("对话","Chat")}</button>
+              <button id={tabId+"-notes"} role="tab" aria-controls={tabId+"-panel-notes"} tabIndex={chatTab==="notes"?0:-1} aria-selected={chatTab==="notes"} onClick={()=>setChatTab("notes")}><StickyNote/>{t("笔记","Notes")} <small>{records.filter(value=>value.record.kind==="note").length}</small></button>
+          </div>
           {settingsOpen && (
             <div className="notebook-agent-settings">
               {plan ? (
@@ -1330,7 +1351,7 @@ export default function NotebookLesson({
                 key={message.id}
               >
                 <span className="notebook-message-meta">
-                  {message.role === "user" ? t("我", "You") : <><span className="notebook-agent-mark"><Sparkles aria-hidden="true"/></span>{t("智能体", "Agent")}</>}
+                  <MessageIdentity message={message} language={language} pendingProvider={plan?.provider}/>
                 </span>
                 <Reply
                   text={
@@ -1460,6 +1481,7 @@ export default function NotebookLesson({
                   disabled={(!composer.trim()&&!attachments.length) || blocked}
                 >
                   <Send />
+                  <span className="notebook-send-label">{t("发送","Send")}</span>
                 </button>
               )}
             </div>

@@ -97,13 +97,14 @@ enum LessonAgentMaterial {
 private final class LessonAgentJob {
     let id=UUID().uuidString.lowercased(),projectID:String,intent:String
     private let lock=NSLock()
-    private var state="pending",text="",stage="connecting",errorCode:String?,editText:String?,session:LessonAgentSession?
+    private var state="pending",text="",stage="connecting",errorCode:String?,editText:String?,provider:String?,session:LessonAgentSession?
     private var cleanups:[()->Void]=[]
     init(projectID:String,intent:String){self.projectID=projectID;self.intent=intent}
     var pending:Bool{lock.lock();defer{lock.unlock()};return state=="pending"}
     func attach(_ value:LessonAgentSession){lock.lock();session=value;let stopped=state != "pending";lock.unlock();if stopped{value.cancel()}}
     func cleanupOnFinish(_ cleanup:@escaping()->Void){lock.lock();let stopped=state != "pending";if !stopped{cleanups.append(cleanup)};lock.unlock();if stopped{cleanup()}}
     func progress(_ value:String){lock.lock();defer{lock.unlock()};if state=="pending"{stage=value}}
+    func identifyProvider(_ value:String){lock.lock();defer{lock.unlock()};if state=="pending"{provider=value}}
     func preview(_ raw:String){lock.lock();defer{lock.unlock()};guard state=="pending" else{return};text=(try? LessonAgentPrompt.output(raw,intent:intent).text) ?? text}
     func complete(_ raw:String)throws{
         let output=try LessonAgentPrompt.output(raw,intent:intent,complete:true)
@@ -113,7 +114,7 @@ private final class LessonAgentJob {
     }
     func fail(_ code:String){lock.lock();guard state=="pending" else{lock.unlock();return};errorCode=code;state="failed";session=nil;let release=cleanups;cleanups=[];lock.unlock();for cleanup in release{cleanup()}}
     func cancel(){lock.lock();guard state=="pending" else{lock.unlock();return};state="cancelled";stage="stopped";let active=session;session=nil;let release=cleanups;cleanups=[];lock.unlock();active?.cancel();for cleanup in release{cleanup()}}
-    func snapshot()->[String:Any]{lock.lock();defer{lock.unlock()};var value:[String:Any]=["id":id,"state":state,"text":text,"stage":stage];if let errorCode{value["errorCode"]=errorCode};if let editText{value["editText"]=editText};return value}
+    func snapshot()->[String:Any]{lock.lock();defer{lock.unlock()};var value:[String:Any]=["id":id,"state":state,"text":text,"stage":stage];if let errorCode{value["errorCode"]=errorCode};if let editText{value["editText"]=editText};if let provider{value["provider"]=provider};return value}
 }
 
 final class LessonAgentManager {
@@ -218,6 +219,7 @@ final class LessonAgentManager {
                 guard prepared.projectID==project,let launch=prepared.launch,launch.projectID==project,launch.provider==prepared.provider,
                       AgentManager.sessionProviders.contains(prepared.provider) else{throw LessonAgentError.unsupported}
                 if let expected=context["agentChoice"] as? String,expected != prepared.provider{throw LessonAgentError.conflict}
+                job.identifyProvider(prepared.provider)
                 var prompt=request,attachments:[PlanningChatAttachment]=[]
                 job.progress("reading")
                 prompt["materials"]=try materialContext(project:project,blocks:selected,sources:sources,attachments:&attachments,continueWhile:{job.pending},snapshot:{data in

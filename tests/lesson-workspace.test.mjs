@@ -105,7 +105,8 @@ test('native notebook restart, conflict, resource isolation and byte-range previ
   const validator = join(run, 'lesson.js');
   await build({entryPoints: ['packages/domain/lesson-workspace.mjs'], bundle: true, format: 'iife', globalName: 'VibeLesson', platform: 'neutral', target: 'es2022', outfile: validator});
   const main = join(run, 'main.swift'), binary = join(run, 'notebook');
-  await writeFile(join(run, 'workspace.json'), JSON.stringify(document()));
+  const attributed=document();attributed.blocks[1].records[0].messages[0].provider='claude-code';
+  await writeFile(join(run, 'workspace.json'), JSON.stringify(attributed));
   await writeFile(main, String.raw`import Foundation
 let base = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let initial = CommandLine.arguments[2] == "initial"
@@ -145,6 +146,7 @@ if initial {
     check(reopened["revision"] as? Int == 2)
     let blocks = reopened["blocks"] as! [[String: Any]], record = (blocks[1]["records"] as! [[String: Any]])[0]
     check((record["messages"] as! [[String: Any]])[0]["status"] as? String == "incomplete")
+    check((record["messages"] as! [[String: Any]])[0]["provider"] as? String == "claude-code")
     check(try store.agentContext(["projectId": project, "routeId": "route_one", "nodeId": "node_one"], expectedRevision: 2)["workspace"] != nil)
     do { _ = try store.agentContext(["projectId": project, "routeId": "route_one", "nodeId": "node_one"], expectedRevision: 1); preconditionFailure("Stale AI snapshot accepted") } catch LessonError.conflict {}
 }

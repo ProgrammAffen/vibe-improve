@@ -40,6 +40,7 @@ const boolean = value => {if (typeof value !== 'boolean') fail();};
 const containers = new Set(['doc', 'paragraph', 'heading', 'bulletList', 'orderedList', 'listItem', 'blockquote', 'codeBlock', 'taskList', 'taskItem']);
 const leaves = new Set(['hardBreak', 'horizontalRule', 'inlineMath', 'blockMath']);
 const markNames = new Set(['bold', 'italic', 'strike', 'code', 'underline', 'link']);
+const providers = new Set(['codex','claude-code','codebuddy','qoder','openclaw','hermes']);
 function editor(value, depth = 0, budget = {nodes: 0}) {
   if (depth > 32 || ++budget.nodes > 20_000) fail('LESSON_TOO_LARGE');
   keys(value, ['type'], ['attrs', 'content', 'marks', 'text']);
@@ -133,8 +134,9 @@ export function validateLessonWorkspace(input, identity) {
       }
       if (!Array.isArray(record.messages) || record.messages.length > 300) fail('LESSON_TOO_LARGE');
       for (const message of record.messages) {
-        keys(message, ['id', 'role', 'text'], ['status']); unique(message.id); string(message.text, 100_000);
+        keys(message, ['id', 'role', 'text'], ['status','provider']); unique(message.id); string(message.text, 100_000);
         if (!['user', 'assistant'].includes(message.role) || message.status !== undefined && !['pending', 'complete', 'incomplete'].includes(message.status)) fail();
+        if(message.provider!==undefined&&(message.role!=='assistant'||!providers.has(message.provider)))fail();
       }
     }
   }

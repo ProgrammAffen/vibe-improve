@@ -227,7 +227,13 @@
             "complete",
             "incomplete"
           ]
+        },
+        "provider": {
+          "enum": ["codex", "claude-code", "codebuddy", "qoder", "openclaw", "hermes"]
         }
+      },
+      "dependentSchemas": {
+        "provider": {"properties": {"role": {"const": "assistant"}}}
       }
     },
     "record": {

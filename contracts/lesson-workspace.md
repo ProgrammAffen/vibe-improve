@@ -20,7 +20,7 @@
 - 原生位置为 `Runtime/projects/lessons/<projectId>/<sha256(routeId + NUL + nodeId)>.json`。路径组件不采用用户标题，不接受客户端传入的文件路径。文件和目录沿用 `RuntimeDirectory` 的权限、禁止链接逃逸、跨进程锁和原子替换。
 - 磁盘写入 `storageVersion:1 / notebookResetRevision / workspace` 信封。最初实现的裸 workspace 按重置版本 0 兼容读取，不丢弃内容；下一次保存或恢复升级为信封。业务桥仍只返回 workspace。
 - 浏览器预览使用 `vibe-improve.lessons.v1` IndexedDB 的 `workspaces`，按三个身份字段组成键。保存信封另携带顶层身份以供索引。读写和路线进度变更使用同一项目锁。桌面 WKWebView 不依赖 localStorage 或浏览器缓存保存业务文档。
-- 新进程读取时将遗留 `pending` 消息改成 `incomplete`，保留已收到的文字并增加版本，不重启旧 CLI 请求。
+- 新进程读取时将遗留 `pending` 消息改成 `incomplete`，保留已收到的文字并增加版本，不重启旧 CLI 请求。 助手消息可包含可选 `provider`（已登记的智能体 ID）；原生任务状态只在实际准备好该智能体会话后返回它，前端将它与回复一同保存。旧记录无该字段仍有效，使用中性头像；不以当前选中的智能体覆盖历史来源。用户消息不允许该字段。
 - 用户确认清空整条路线学习记录后，进度文件在同一次原子提交中写入 `notebookResetRevision = 新 progressRevision`。工作台每次读写先比对该值，未应用的文档删除正文/公式块以及全部问答笔记，保留原始资料和链接块。应用后增加 workspace 版本并记录已应用的重置值。原始资料库及文件不删除。
 - 重置值先提交，因此即使清空后立即退出，也不会重新显示旧内容。旧窗口和晚到 AI 结果使用旧版本保存会冲突；后续普通进度更新不会再次清空新笔记。该操作是应用层记录重置，不承诺存储介质的取证擦除。
 
