@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, Quote } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { resourceKey, resourceService, type ResourceItem } from '../resources/service';
+import { isResourceMissing, resourceKey, resourceMessage, resourceService, type ResourceItem } from '../resources/service';
 import { lessonService } from './service';
 import type { LessonIdentity, LessonSource } from './types';
 import { ReaderSizeButton, type ReaderFocusProps } from './LessonReaderTools';
 import './lesson-readers.css';
 import {useReaderVisibility} from './useReaderVisibility';
+import {lessonPreviewKind,missingLessonPreviewURL} from './lesson-text-preview';
 
 type GalleryProps = ReaderFocusProps & {
   identity: LessonIdentity;
@@ -15,6 +16,7 @@ type GalleryProps = ReaderFocusProps & {
   workspaceRevision?: number;
   onQuote: (source: LessonSource, item: ResourceItem) => void;
 };
+type GalleryPreview = {url:string; missing?:boolean};
 
 export default function LessonGallery(props: GalleryProps) {
   const { projectId, routeId, nodeId } = props.identity;
@@ -25,8 +27,9 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
   const t = (zh: string, en: string) => translate(language, zh, en);
   const {ref: readerRef,visited,activate}=useReaderVisibility(expanded);
   const [chosen, setChosen] = useState('');
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const [openError, setOpenError] = useState(''),
+  const [retry,setRetry]=useState(0);
+  const [results, setResults] = useState<Record<string, GalleryPreview>>({});
+  const [openError, setOpenError] = useState<{key:string;missing:boolean}>(),
     [broken, setBroken] = useState('');
   const activeIndex = Math.max(
     0,
@@ -35,7 +38,7 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
   const active = items[activeIndex],
     activeKey = active ? resourceKey(active) : '';
   const thumbnails = useRef<HTMLDivElement>(null);
-  const previews = useRef(new Map<string, { promise: Promise<string>; failed: boolean; revision: number }>());
+  const previews = useRef(new Map<string, { promise: Promise<GalleryPreview>; failed: boolean; revision: number }>());
   const selection = JSON.stringify(items.map(({ id, version }) => ({ id, version })));
 
   useEffect(() => {
@@ -48,25 +51,25 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
       const key = resourceKey(ref);
       let entry = previews.current.get(key);
       if (!entry || (entry.failed && entry.revision < workspaceRevision)) {
-        const promise = lessonService
+        const promise:Promise<GalleryPreview> = lessonService
           .preview(identity, ref)
-          .then((value) => (value.mimeType.startsWith('image/') ? value.url : ''))
-          .catch(() => '');
+          .then((value) => ({url:lessonPreviewKind(value.mimeType) === 'image' ? value.url : ''}))
+          .catch((cause) => ({url:'',missing:isResourceMissing(cause)}));
         entry = { promise, failed: false, revision: workspaceRevision };
         const request = entry;
-        void promise.then((url) => {
-          request.failed = !url;
+        void promise.then((result) => {
+          request.failed = !result.url;
         });
         previews.current.set(key, entry);
       }
-      void entry.promise.then((url) => {
-        if (current) setUrls((previous) => (previous[key] === url ? previous : { ...previous, [key]: url }));
+      void entry.promise.then((result) => {
+        if (current) setResults((previous) => (previous[key] === result ? previous : { ...previous, [key]: result }));
       });
     }
     return () => {
       current = false;
     };
-  }, [identity.projectId, identity.routeId, identity.nodeId, selection, workspaceRevision, visited]);
+  }, [identity.projectId, identity.routeId, identity.nodeId, selection, workspaceRevision, visited, retry]);
 
   useEffect(() => {
     const strip = thumbnails.current,
@@ -84,7 +87,8 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
         {t('图片组中暂无可用图片。', 'There are no available images in this group.')}
       </p>
     );
-  const src = urls[activeKey];
+  const result = results[activeKey], src = result?.url;
+  const missing = result?.missing || (openError?.key===activeKey && openError.missing);
   const numbered = t('第 ' + (activeIndex + 1) + ' 张', 'Image ' + (activeIndex + 1));
   function move(delta: number) {
     const next = items[activeIndex + delta];
@@ -108,11 +112,17 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
       }}
     >
       <div className="notebook-gallery-frame">
-        {src && broken !== src ? (
-          <img src={src} alt={active.name} loading="lazy" decoding="async" onError={() => setBroken(src)} />
+        {src && broken !== src && !missing ? (
+          <img src={src} alt={active.name} loading="lazy" decoding="async" onError={() => {
+            setBroken(src);
+            void missingLessonPreviewURL(src).then(missing=>{
+              if(missing)setResults(previous=>previous[activeKey]?.url===src?
+                {...previous,[activeKey]:{url:src,missing:true}}:previous);
+            });
+          }} />
         ) : (
           <span role="status">
-            {src === undefined
+            {missing ? resourceMessage('RESOURCE_MISSING',language) : src === undefined
               ? t('正在打开图片…', 'Opening image…')
               : t('此图片无法预览。', 'This image could not be displayed.')}
           </span>
@@ -159,7 +169,7 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
               tabIndex={key === activeKey ? 0 : -1}
               onClick={() => setChosen(key)}
             >
-              {urls[key] ? <img src={urls[key]} alt="" loading="lazy" /> : <span>{index + 1}</span>}
+              {results[key]?.url ? <img src={results[key].url} alt="" loading="lazy" /> : <span>{index + 1}</span>}
             </button>
           );
         })}
@@ -174,19 +184,26 @@ function Gallery({ identity, items, language, workspaceRevision = 0, expanded, o
           {t('引用当前图片', 'Quote image')}
         </button>
         <ReaderSizeButton {...{ language, expanded, onExpand }} />
+        {missing&&<button type="button" className="notebook-inline-action" onClick={()=>{
+          previews.current.delete(activeKey);
+          setOpenError(undefined);
+          setBroken('');
+          setResults(previous=>{const next={...previous};delete next[activeKey];return next;});
+          setRetry(value=>value+1);
+        }}>{t('重试','Retry')}</button>}
         <button
           type="button"
           className="notebook-inline-action"
           onClick={() => {
-            setOpenError('');
-            void resourceService.open(identity.projectId, active).catch(() => setOpenError(activeKey));
+            setOpenError(undefined);
+            void resourceService.open(identity.projectId, active).catch(cause => setOpenError({key:activeKey,missing:isResourceMissing(cause)}));
           }}
         >
           <ExternalLink />
           {t('打开原件', 'Open original')}
         </button>
       </div>
-      {openError === activeKey && (
+      {openError?.key === activeKey && !missing && (
         <p className="notebook-muted" role="status">
           {t('暂时无法打开该图片原件。', 'The original image could not be opened.')}
         </p>

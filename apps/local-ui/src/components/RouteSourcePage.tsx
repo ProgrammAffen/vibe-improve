@@ -19,7 +19,7 @@ export function RouteSourceSurface({language,source,ai,canUseAI,busy=false,error
   const t=(zh:string,en:string)=>translate(language,zh,en);
   const switchId=useId();
   return <section className="route-page"><div className="route-stage">
-    <img className="route-world" src={ASSET+'route-grassland-base-v2.png'} alt="" draggable={false}/>
+    <img className="route-world" src={ASSET+'route-grassland-map-reader-v1.png'} alt="" draggable={false}/>
     <BackHomeButton language={language} className="route-home" onClick={onHome}/>
     <h1 className="route-source-title">{t('选择路线','Choose a route')}</h1>
     <div className="route-ai-control"><GameButtonArt variant="secondary"/><label htmlFor={switchId}>{t('AI 辅助','AI assistance')}</label><GameToggle id={switchId} label={t('AI 辅助','AI assistance')} checked={ai&&canUseAI} disabled={!canUseAI||busy} onChange={onAI}/></div>

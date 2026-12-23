@@ -1,5 +1,5 @@
 import {
-  forwardRef, useImperativeHandle, useRef,
+  forwardRef, useImperativeHandle, useRef, useState,
   type KeyboardEvent, type PointerEvent, type ReactNode,
 } from 'react';
 import type {Editor} from '@tiptap/core';
@@ -7,16 +7,20 @@ import {TextSelection} from '@tiptap/pm/state';
 import type {Language} from '../i18n';
 import type {LessonBlock} from '../lesson/types';
 import RichEditor from './RichEditor';
+import FormulaDialog from './FormulaDialog';
+import {openMathEditor} from './extensions';
+import {insertLessonCode} from './code-block';
 import {appendToLesson, emptyCanvasDocument, insertionAtText, newCanvasText, type LessonCanvasInsertion} from './canvas-document';
 import './continuous-editor.css';
 
-export type ContinuousLessonEditorHandle = {captureInsertion: () => LessonCanvasInsertion};
+export type ContinuousLessonEditorHandle = {captureInsertion: () => LessonCanvasInsertion; openFormula: () => void; insertCodeBlock: () => void};
 export type ContinuousLessonEditorProps = {
   blocks: LessonBlock[];
   language: Language;
   readOnly?: boolean;
   focusBlockId?: string | null;
   onChangeBlocks: (change: (current: LessonBlock[]) => LessonBlock[]) => void;
+  onRemoveEmptyTextBlock: (id: string) => boolean;
   onActiveEditor?: (blockId: string, editor: Editor | null) => void;
   onQuote?: (blockId: string, quote: string) => void;
   renderBlock: (block: LessonBlock, index: number) => ReactNode;
@@ -28,13 +32,14 @@ const emptyDocument = emptyCanvasDocument();
 
 /** Each persisted text segment retains its own editor and stable record owner. */
 const ContinuousLessonEditor = forwardRef<ContinuousLessonEditorHandle, ContinuousLessonEditorProps>(
-  function ContinuousLessonEditor({blocks, language, readOnly, focusBlockId, onChangeBlocks,
+  function ContinuousLessonEditor({blocks, language, readOnly, focusBlockId, onChangeBlocks, onRemoveEmptyTextBlock,
     onActiveEditor, onQuote, renderBlock, renderTextRecords}, ref) {
     const paper = useRef<HTMLDivElement>(null);
     const editors = useRef(new Map<string, Editor>());
     const active = useRef<string | null>(null);
     const initialEditor = useRef<string | null>(null);
     const pendingFocus = useRef<string | null>(null);
+    const [appendingFormula, setAppendingFormula] = useState(false);
     const pressed = useRef<{x: number; y: number} | null>(null);
     const t = (zh: string, en: string) => language === 'en' ? en : zh;
 
@@ -44,7 +49,50 @@ const ContinuousLessonEditor = forwardRef<ContinuousLessonEditorHandle, Continuo
         const editor = id ? editors.current.get(id) : undefined;
         return id && editor && !editor.isDestroyed ? insertionAtText(id, editor) : appendToLesson;
       },
-    }), []);
+      insertCodeBlock() {
+        if (readOnly || focusBlockId) return;
+        const previous = active.current && editors.current.get(active.current);
+        const last = blocks.at(-1);
+        const editor = previous || (last && editors.current.get(last.id));
+        if (editor && !editor.isDestroyed && insertLessonCode(editor, !previous)) {
+          editor.commands.focus();
+          return;
+        }
+        const added = newCanvasText({type: 'doc', content: [{type: 'codeBlock'}]});
+        pendingFocus.current = added.id;
+        onChangeBlocks(current => [...current, added]);
+      },
+      openFormula() {
+        if (readOnly || focusBlockId) return;
+        const previous = active.current ? editors.current.get(active.current) : undefined;
+        if (previous && !previous.isDestroyed && previous.isEditable) {
+          openMathEditor(previous);
+          return;
+        }
+        // With no caret, add at the end rather than replacing a material or
+        // forcing the learner to manually create and focus an empty paragraph.
+        const last = blocks.at(-1);
+        const editor = last && editors.current.get(last.id);
+        if (editor && !editor.isDestroyed && editor.isEditable) {
+          editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
+          openMathEditor(editor);
+          return;
+        }
+        setAppendingFormula(true);
+      },
+    }), [blocks, readOnly, focusBlockId]);
+
+    // An all-material lesson has no text editor to own the dialog. Only create
+    // its new text segment after confirmation, so Cancel also preserves undo.
+    function appendFormula(latex: string, display: boolean) {
+      if (readOnly || focusBlockId) return t('暂时无法插入公式。', 'Cannot insert a formula right now.');
+      const math = {type: display ? 'blockMath' : 'inlineMath', attrs: {latex}};
+      const content = display ? [math, {type: 'paragraph'}] : [{type: 'paragraph', content: [math]}];
+      const added = newCanvasText({type: 'doc', content});
+      pendingFocus.current = added.id;
+      onChangeBlocks(current => [...current, added]);
+      setAppendingFormula(false);
+    }
 
     function ready(id: string, editor: Editor | null) {
       if (!editor) {
@@ -56,7 +104,8 @@ const ContinuousLessonEditor = forwardRef<ContinuousLessonEditorHandle, Continuo
       editors.current.set(id, editor);
       if (pendingFocus.current === id) {
         pendingFocus.current = null;
-        editor.commands.focus('start');
+        // StarterKit may already have added an exit paragraph after a block.
+        editor.commands.focus(editor.state.doc.firstChild?.type.name === 'codeBlock' ? 'start' : 'end');
       } else if(!active.current&&!initialEditor.current&&!focusBlockId&&!readOnly) {
         // Make formatting discoverable on first open without moving the caret
         // or changing a no-selection material import from append to insert.
@@ -117,20 +166,42 @@ const ContinuousLessonEditor = forwardRef<ContinuousLessonEditorHandle, Continuo
     }
     function eligibleSurface(event: PointerEvent<HTMLDivElement>) {
       if (readOnly || focusBlockId || event.button !== 0 || !event.isPrimary || !(event.target instanceof Element)) return false;
-      return !event.target.closest('.lesson-rich-editor,[data-canvas-widget],button,a,input,textarea,[contenteditable=true]');
+      // GameSelect renders its options in a portal. React events still bubble
+      // through the material card, but those clicks are not on the paper.
+      if (!paper.current?.contains(event.target)) return false;
+      return !event.target.closest('dialog,.lesson-rich-editor,[data-canvas-widget],button,a,input,textarea,[contenteditable=true]');
     }
     function keyAtBoundary(event: KeyboardEvent<HTMLDivElement>) {
       if (readOnly || focusBlockId || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey ||
-        event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
-      const id = active.current, editor = id ? editors.current.get(id) : undefined;
-      if (!editor || !editor.view.dom.contains(event.target as Node) || !editor.state.selection.empty) return;
-      const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+        event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !['Backspace','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+      if (!(event.target instanceof Element) || event.target.closest('[contenteditable="false"]')) return;
+      const unit = event.target.closest<HTMLElement>('[data-lesson-block-id]');
+      const id = unit?.dataset.lessonBlockId, editor = id ? editors.current.get(id) : undefined;
+      if (!id || !editor || editor.view.composing || !editor.view.dom.contains(event.target) || !editor.state.selection.empty) return;
       const {doc, selection} = editor.state;
+      if (event.key === 'Backspace') {
+        // Tiptap cannot delete its required last paragraph. Remove the outer
+        // empty segment only on an explicit Backspace, not on blur or text edit.
+        if (!(selection instanceof TextSelection) || doc.childCount !== 1 ||
+          doc.firstChild?.type.name !== 'paragraph' || doc.firstChild.content.size !== 0) return;
+        const previous = unit?.previousElementSibling, next = unit?.nextElementSibling;
+        const neighbor = previous instanceof HTMLElement && !previous.hidden ? previous : next instanceof HTMLElement && !next.hidden ? next : null;
+        if (!neighbor || !onRemoveEmptyTextBlock(id)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        // Keep focus at the same document boundary after React removes the item.
+        // Never simulate a click or let a repeated Backspace delete a material.
+        const neighborId = neighbor.dataset.lessonBlockId ?? '';
+        const nextEditor = editors.current.get(neighborId);
+        if (nextEditor && !nextEditor.isDestroyed) focusEdge(nextEditor, neighbor === previous ? 'end' : 'start', false);
+        else neighbor.querySelector<HTMLElement>('button:not(:disabled),a[href],video[controls],audio[controls]')?.focus({preventScroll:true});
+        return;
+      }
+      const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
       const edge = forward ? TextSelection.atEnd(doc) : TextSelection.atStart(doc);
       const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
       const atEdge = vertical ? selection.$from.sameParent(edge.$from) && editor.view.endOfTextblock(forward ? 'down' : 'up') : selection.from === edge.from;
       if (!atEdge) return;
-      const unit = (event.target as Element).closest<HTMLElement>('[data-lesson-block-id]');
       const neighbor = forward ? unit?.nextElementSibling : unit?.previousElementSibling;
       if (!(neighbor instanceof HTMLElement)) return;
       const next = editors.current.get(neighbor.dataset.lessonBlockId ?? '');
@@ -155,6 +226,8 @@ const ContinuousLessonEditor = forwardRef<ContinuousLessonEditorHandle, Continuo
         if (!point || readOnly || focusBlockId || Math.hypot(point.x-event.clientX, point.y-event.clientY)>4) return;
         visitPaper(event.clientX,event.clientY);
       }}>
+      {appendingFormula && <FormulaDialog draft={{latex: '', display: false}} language={language}
+        onClose={() => setAppendingFormula(false)} onSave={appendFormula}/>}
       {blocks.map((block,index) => {
         let body: ReactNode;
         if (block.kind === 'text') {

@@ -1822,6 +1822,70 @@
       },
       "path": "assets/images/map-ocean-sign-footing-v1.png",
       "sha256": "2b9c69577ff6c63b51fe23b83225d8b11820590f42017c8ab299ffb2b1aa2a71"
+    },
+    {
+      "id": "sarasa-ui-sc-regular",
+      "kind": "fonts",
+      "source": "Official Sarasa Gothic v1.0.44 release (tag commit 7e4d107), unmodified file SarasaUiSC-Regular.ttf extracted from https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaUiSC-TTF-1.0.44.7z",
+      "license": "SIL Open Font License 1.1 (OFL-1.1)",
+      "licenseEvidence": "Official package SHA-256 verified against https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SHA-256.txt: 690fcaa6f872fcde520268c307cca6c37993223fadf6c9ff128bdb74c1fc92d2; the release license was obtained without changes from https://raw.githubusercontent.com/be5invis/Sarasa-Gothic/v1.0.44/LICENSE (SHA-256 32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53); fontTools metadata verified Sarasa UI SC Regular, 400, version 1.0.44, 46272 encoded characters, SHA-256 d353d39e948f6f826a9db6cf86ee93a68c435fc7133c33fbf29ff9d0e2edd2c0; Chinese/Latin rendered sample and detailed verification: tmp/review/sarasa-ui-sc-2026-12-11/preview.png and verification.json.",
+      "approvedBy": "user",
+      "approvalRef": "2026-12-11 用户回复“先只改编辑器那里的文字，按照你的推荐来，注意必须用开源可商业化的字体”，同意前一回复推荐的更纱黑体 Sarasa UI SC。此次入库仅用于学习文档编辑器，未扩大到其他界面。",
+      "approvedAt": "2026-12-11",
+      "licenseFile": "assets/licenses/SarasaGothic-OFL.txt",
+      "path": "assets/fonts/SarasaUiSC-Regular.ttf",
+      "sha256": "d353d39e948f6f826a9db6cf86ee93a68c435fc7133c33fbf29ff9d0e2edd2c0"
+    },
+    {
+      "id": "sarasa-ui-sc-bold",
+      "kind": "fonts",
+      "source": "Official Sarasa Gothic v1.0.44 release (tag commit 7e4d107), unmodified file SarasaUiSC-Bold.ttf extracted from https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaUiSC-TTF-1.0.44.7z",
+      "license": "SIL Open Font License 1.1 (OFL-1.1)",
+      "licenseEvidence": "Official package SHA-256 verified against https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SHA-256.txt: 690fcaa6f872fcde520268c307cca6c37993223fadf6c9ff128bdb74c1fc92d2; the release license was obtained without changes from https://raw.githubusercontent.com/be5invis/Sarasa-Gothic/v1.0.44/LICENSE (SHA-256 32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53); fontTools metadata verified Sarasa UI SC Bold, 700, version 1.0.44, 46272 encoded characters, SHA-256 c147f2e5b512ea864b3b011e2e97c35d38e084c5800a48428340327bbd7f55fc; Chinese/Latin rendered sample and detailed verification: tmp/review/sarasa-ui-sc-2026-12-11/preview.png and verification.json.",
+      "approvedBy": "user",
+      "approvalRef": "2026-12-11 用户回复“先只改编辑器那里的文字，按照你的推荐来，注意必须用开源可商业化的字体”，同意前一回复推荐的更纱黑体 Sarasa UI SC。此次入库仅用于学习文档编辑器，未扩大到其他界面。",
+      "approvedAt": "2026-12-11",
+      "licenseFile": "assets/licenses/SarasaGothic-OFL.txt",
+      "path": "assets/fonts/SarasaUiSC-Bold.ttf",
+      "sha256": "c147f2e5b512ea864b3b011e2e97c35d38e084c5800a48428340327bbd7f55fc"
+    },
+    {
+      "id": "sarasa-ui-sc-italic",
+      "kind": "fonts",
+      "source": "Official Sarasa Gothic v1.0.44 release (tag commit 7e4d107), unmodified file SarasaUiSC-Italic.ttf extracted from https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaUiSC-TTF-1.0.44.7z",
+      "license": "SIL Open Font License 1.1 (OFL-1.1)",
+      "licenseEvidence": "Official package SHA-256 verified against https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SHA-256.txt: 690fcaa6f872fcde520268c307cca6c37993223fadf6c9ff128bdb74c1fc92d2; the release license was obtained without changes from https://raw.githubusercontent.com/be5invis/Sarasa-Gothic/v1.0.44/LICENSE (SHA-256 32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53); fontTools metadata verified Sarasa UI SC Italic, 400, version 1.0.44, 46272 encoded characters, SHA-256 c92966a44c49551b3fbb06268674d74cb78019473e4ac0e39520c26abda80e98; Chinese/Latin rendered sample and detailed verification: tmp/review/sarasa-ui-sc-2026-12-11/preview.png and verification.json.",
+      "approvedBy": "user",
+      "approvalRef": "2026-12-11 用户回复“先只改编辑器那里的文字，按照你的推荐来，注意必须用开源可商业化的字体”，同意前一回复推荐的更纱黑体 Sarasa UI SC。此次入库仅用于学习文档编辑器，未扩大到其他界面。",
+      "approvedAt": "2026-12-11",
+      "licenseFile": "assets/licenses/SarasaGothic-OFL.txt",
+      "path": "assets/fonts/SarasaUiSC-Italic.ttf",
+      "sha256": "c92966a44c49551b3fbb06268674d74cb78019473e4ac0e39520c26abda80e98"
+    },
+    {
+      "id": "sarasa-ui-sc-bolditalic",
+      "kind": "fonts",
+      "source": "Official Sarasa Gothic v1.0.44 release (tag commit 7e4d107), unmodified file SarasaUiSC-BoldItalic.ttf extracted from https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaUiSC-TTF-1.0.44.7z",
+      "license": "SIL Open Font License 1.1 (OFL-1.1)",
+      "licenseEvidence": "Official package SHA-256 verified against https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SHA-256.txt: 690fcaa6f872fcde520268c307cca6c37993223fadf6c9ff128bdb74c1fc92d2; the release license was obtained without changes from https://raw.githubusercontent.com/be5invis/Sarasa-Gothic/v1.0.44/LICENSE (SHA-256 32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53); fontTools metadata verified Sarasa UI SC BoldItalic, 700, version 1.0.44, 46272 encoded characters, SHA-256 63eb3505e07f44ca1b8c8a985a68ad7b66ed64d818108a30e614bef734089ef6; Chinese/Latin rendered sample and detailed verification: tmp/review/sarasa-ui-sc-2026-12-11/preview.png and verification.json.",
+      "approvedBy": "user",
+      "approvalRef": "2026-12-11 用户回复“先只改编辑器那里的文字，按照你的推荐来，注意必须用开源可商业化的字体”，同意前一回复推荐的更纱黑体 Sarasa UI SC。此次入库仅用于学习文档编辑器，未扩大到其他界面。",
+      "approvedAt": "2026-12-11",
+      "licenseFile": "assets/licenses/SarasaGothic-OFL.txt",
+      "path": "assets/fonts/SarasaUiSC-BoldItalic.ttf",
+      "sha256": "63eb3505e07f44ca1b8c8a985a68ad7b66ed64d818108a30e614bef734089ef6"
+    },
+    {
+      "id": "route-grassland-map-reader-v1",
+      "kind": "images",
+      "source": "OpenAI built-in image_gen edit of assets/images/route-grassland-base-v2.png",
+      "license": "AI-generated project artwork; applicable OpenAI service terms and supplied reference rights apply.",
+      "licenseEvidence": "Derived from approved route-grassland-base-v2, prompt and hash in tmp/review/route-map-reader/generation.json and prompt.txt",
+      "approvedBy": "user",
+      "approvalRef": "用户确认路线页看地图动作「可以用这个姿势，但是请保持人物的一致性」",
+      "approvedAt": "2026-12-19",
+      "path": "assets/images/route-grassland-map-reader-v1.png",
+      "sha256": "1f84f680a4bada265a1686a4b05751954d1b79d0cb2a76a71eb857dabe71f458"
     }
   ]
 }

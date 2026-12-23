@@ -2,7 +2,7 @@ import { cubicSlopes, monotoneSlopes } from './curve-slopes.mjs';
 import { chapterSignBounds } from './chapter-sign.mjs';
 import { newThemes, originalThemes } from './map-themes.mjs';
 import { curvePoint, pathRecord, placeRouteMarkers, routeMarkerGap } from './route-spacing.mjs';
-import { randomRouteCurves, forwardRouteCurves } from './random-curves.mjs';
+import { randomRouteCurves, forwardRouteCurves, columnRouteCurves } from './random-curves.mjs';
 
 export const WIDTH = 1672;
 export const HEIGHT = 941;
@@ -77,18 +77,20 @@ function comparePartitions(a, b) {
     || a.pageCount - b.pageCount
     || a.shortfall - b.shortfall
     || a.splits - b.splits
+    || a.orphans - b.orphans
     || a.imbalance - b.imbalance;
 }
 
 function partition(nodes) {
   if (nodes.length <= MAX_PAGE_NODES) return [nodes];
 
-  // Balance modest routes instead of leaving one or two isolated lessons on a
-  // terminal page. Landmarks still stay with their first lesson.
-  const minimum = Math.min(MIN_PAGE_NODES, Math.floor(nodes.length / Math.ceil(nodes.length / MAX_PAGE_NODES)));
+  // Let one marker move across an otherwise even cut to keep chapters
+  // together. Never use a nearly empty page just to avoid splitting a chapter.
+  const average = nodes.length / Math.ceil(nodes.length / MAX_PAGE_NODES);
+  const minimum = Math.max(5, Math.min(MIN_PAGE_NODES, Math.floor(average) - 1));
 
   const best = Array(nodes.length + 1);
-  best[nodes.length] = { pageCount: 0, splits: 0, shortfall: 0, imbalance:0 };
+  best[nodes.length] = { pageCount: 0, splits: 0, orphans: 0, shortfall: 0, imbalance: 0 };
   for (let start = nodes.length - 1; start >= 0; start--) {
     const first = Math.min(start + 2, nodes.length);
     const last = Math.min(start + MAX_PAGE_NODES, nodes.length);
@@ -101,6 +103,8 @@ function partition(nodes) {
         end,
         pageCount: suffix.pageCount + 1,
         splits: suffix.splits + Number(continuation),
+        // Avoid starting a page with just the last paw from the previous chapter.
+        orphans: suffix.orphans + Number(continuation && nodes[end + 1]?.chapter !== before.chapter),
         shortfall: Math.max(suffix.shortfall, minimum - (end - start)),
         imbalance: suffix.imbalance + (end - start) ** 2,
       };
@@ -513,25 +517,33 @@ function layoutQuality(nodes, paths, foldAt) {
     .39 * sharpestTurn - .24 * Math.max(0, bends - 2) - .18 * Math.max(0, steepestGrade - 1.45);
 }
 
-function layoutRandom(source, rng, themeId, previousShapes, maxGap, targetTurns, forwardOnly = false) {
-  let best;
-  for (let attempt = 0; attempt < 192; attempt++) {
-    const guide = forwardOnly || source.length <= 5 ? forwardRouteCurves(rng, source.length) : randomRouteCurves(rng, targetTurns, source.length);
+function layoutRandom(source, rng, themeId, previousShapes, lowerStart, targetTurns, forwardOnly = false) {
+  let best, similar;
+  for (let attempt = 0; attempt < 96; attempt++) {
+    if (best && attempt - best.attempts > 24) break;
+    let guide;
+    if (forwardOnly || source.length <= 5) guide = forwardRouteCurves(rng, source.length, lowerStart);
+    else if (attempt >= 36 && !best && source.length >= MIN_PAGE_NODES) guide = columnRouteCurves(rng, lowerStart);
+    else guide = randomRouteCurves(rng, targetTurns, source.length, {lowerStart, coverCorners: true});
     if (!curvesSeparated(guide.paths)) continue;
     const positioned = placeRouteMarkers(source, guide.paths, themeId);
     if (!positioned || positioned.gap < 125 || !opposedEndpoints(positioned.nodes) || !positioned.nodes.every(node => markerOnTerrain(node, node.kind, themeId)) ||
         !markersFit(positioned.nodes, themeId) || !curvesFit(positioned.paths, positioned.nodes, themeId)) continue;
     const shape = fingerprint(positioned.paths);
     const novelty = previousShapes.length ? Math.min(...previousShapes.map(previous => shapeDistance(shape, previous))) : null;
-    if (novelty !== null && novelty < MIN_VARIATION) continue;
+    if (novelty !== null && novelty < MIN_VARIATION) {
+      if (!similar || novelty > similar.novelty) similar = {...positioned, shape, novelty};
+      continue;
+    }
     const quality = layoutQuality(positioned.nodes, positioned.paths, null);
     if (!best || quality > best.quality) best = {...positioned, shape, novelty, quality, attempts: attempt + 1, turnCount: guide.turns};
-    if (best && attempt - best.attempts > 24) break;
   }
-  return best;
+  // Even if the only safe route resembles another page, prefer keeping its
+  // exit on the right over folding the trail back towards the entrance.
+  return best ?? similar;
 }
 
-function layoutPage(source, rng, themeId, previousShapes, exactPaths, maxGap = Infinity) {
+function layoutPage(source, rng, themeId, previousShapes, exactPaths, lowerStart) {
   if (source.length === 1) {
     const point = rounded({ x: WIDTH / 2 + (rng() - .5) * 74, y: 544 + (rng() - .5) * 38 });
     return { nodes: [{ ...source[0], ...point }], paths: [], attempts: 1, novelty: null, fallback: false, foldAt: null, minimumNovelty: MIN_VARIATION };
@@ -559,7 +571,7 @@ function layoutPage(source, rng, themeId, previousShapes, exactPaths, maxGap = I
     if (!markersFit(guideNodes, themeId)) continue;
     let guide = folded ? makeFoldedCurves(guideNodes, foldAt, rng, themeId) : makeCurves(guideNodes, rng, themeId);
     if (!guide) continue;
-    if (folded && rng() < .5) guide = guide.map(path => {
+    if (folded && lowerStart) guide = guide.map(path => {
       const reflect = point => ({x: point.x, y: FIRST_ANCHOR_ROW + LAST_ANCHOR_ROW - point.y});
       return {...pathRecord(path.from, path.to, reflect(path.start), reflect(path.control1), reflect(path.control2), reflect(path.end))};
     });
@@ -571,12 +583,13 @@ function layoutPage(source, rng, themeId, previousShapes, exactPaths, maxGap = I
       ? Math.min(...previousShapes.map(previous => shapeDistance(shape, previous)))
       : null;
     if (novelty !== null && novelty < minimumNovelty) continue;
-    const positioned = placeRouteMarkers(source, guide, themeId, maxGap);
+    const positioned = placeRouteMarkers(source, guide, themeId);
     if (!positioned) continue;
     const { nodes, paths, gap } = positioned;
     if (gap < 125 || !opposedEndpoints(nodes) || !nodes.every(node => markerOnTerrain(node, node.kind, themeId)) ||
         !markersFit(nodes, themeId) || !curvesFit(paths, nodes, themeId)) continue;
-    const quality = layoutQuality(nodes, maxGap < Infinity ? paths : guide, foldAt);
+    if ((nodes[0].y > nodes.at(-1).y) !== lowerStart) continue;
+    const quality = layoutQuality(nodes, guide, foldAt);
     const turnAfter = folded ? nodes.findIndex((node, index) => index > 0 && node.x < nodes[index - 1].x) : null;
     const candidate = { nodes, paths, gap, novelty, fallback, foldAt: turnAfter, shape, exact, quality, firstAttempt: best?.firstAttempt ?? attempt };
     if (novelty !== null && novelty < targetVariation) {
@@ -594,23 +607,21 @@ function layoutPage(source, rng, themeId, previousShapes, exactPaths, maxGap = I
   return { nodes, paths, gap, attempts, novelty, fallback, foldAt, minimumNovelty, shape: fingerprint(paths) };
 }
 
-function pageGeometry(group, seed, themeId, maxGap, previousShapes = [], targetTurns = 4, forwardOnly = false) {
+function pageGeometry(group, seed, themeId, lowerStart, previousShapes = [], targetTurns = 4, forwardOnly = false) {
   if (group.length >= 2) {
+    // Try the remaining walks before considering a folded layout that can
+    // place the exit back on the left edge.
+    const choices = [targetTurns, ...[4, 6, 7].filter(turns => turns !== targetTurns)];
     for (let batch = 0; batch < 3; batch++) {
-      const generated = layoutRandom(group, random(mixSeed(seed, 40 + batch)), themeId, previousShapes, maxGap, batch === 2 ? 7 : targetTurns, forwardOnly);
+      const generated = layoutRandom(group, random(mixSeed(seed, 40 + batch)), themeId, previousShapes, lowerStart, choices[batch], forwardOnly);
       if (generated) return generated;
     }
   }
   for (let batch = 0; !forwardOnly && batch < MAX_BATCHES; batch++) {
-    const layout = layoutPage(group, random(batch ? mixSeed(seed, batch) : seed), themeId, previousShapes, new Set(), maxGap);
+    const layout = layoutPage(group, random(batch ? mixSeed(seed, batch) : seed), themeId, previousShapes, new Set(), lowerStart);
     if (layout) return layout;
   }
-  // A different turn budget can resolve a congested bend before relaxing novelty.
-  if (!forwardOnly && group.length >= MIN_PAGE_NODES) {
-    const generated = layoutRandom(group, random(mixSeed(seed, 50)), themeId, previousShapes, maxGap, targetTurns === 4 ? 6 : 4);
-    if (generated) return generated;
-  }
-  if (previousShapes.length) return pageGeometry(group, seed, themeId, maxGap, [], targetTurns, forwardOnly);
+  if (previousShapes.length) return pageGeometry(group, seed, themeId, lowerStart, [], targetTurns, forwardOnly);
   throw new Error('Could not generate a collision-free route map');
 }
 
@@ -664,8 +675,7 @@ export function createMapPageVariant(page, variant) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const seed = mixSeed(page.seed, 160 + (variant - 1) * 4 + attempt);
     try {
-      const candidate = pageGeometry(source, seed, page.themeId, Infinity, [originalShape], targetTurns, page.compact);
-      if ((candidate.nodes[0].y < candidate.nodes.at(-1).y) !== (source[0].y < source.at(-1).y)) continue;
+      const candidate = pageGeometry(source, seed, page.themeId, source[0].y > source.at(-1).y, [originalShape], targetTurns, page.compact);
       const positioned = terminal ? finishTail(candidate, {...page.finish}, page.themeId) : candidate;
       if (!positioned) continue;
       return {
@@ -709,14 +719,16 @@ export function createRouteMapPages(route) {
     let geometry;
     const layout = () => {
       if (geometry) return geometry;
-      const maxGap = Infinity;
+      // Opposite endpoints alternate across the route, so the next page
+      // starts on the same side vertically even on a direct page jump.
+      const lowerStart = ((routeSeed + pageIndex) & 1) === 1;
       // Bounded, deterministic history keeps direct page jumps fast and makes
       // each page identical regardless of which page the user opened first.
       const blockStart = pageIndex - pageIndex % SHAPE_HISTORY_PAGES;
       const previousShapes = layouts.slice(blockStart, pageIndex).map(previous => previous().shape);
       let positioned;
       for (let attempt = 0; attempt < 24; attempt++) {
-        const candidate = pageGeometry(source, attempt ? mixSeed(seed, 80 + attempt) : seed, themeId, maxGap, previousShapes, turnCounts[pageIndex], compact);
+        const candidate = pageGeometry(source, attempt ? mixSeed(seed, 80 + attempt) : seed, themeId, lowerStart, previousShapes, turnCounts[pageIndex], compact);
         positioned = terminal ? finishTail(candidate, {key:'finish',kind:'finish',...MARKER.finish}, themeId) : candidate;
         if (positioned) break;
       }

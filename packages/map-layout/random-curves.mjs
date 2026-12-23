@@ -33,13 +33,14 @@ function availableWalks() {
 const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const toward = (a, b, t) => ({x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t});
 
-export function randomRouteCurves(rng, targetTurns, markerCount = 10) {
+export function randomRouteCurves(rng, targetTurns, markerCount = 10, {lowerStart, coverCorners = markerCount >= 8} = {}) {
   const minimumCells = Math.max(6, Math.min(9, Math.ceil(markerCount * .75)));
   // Full pages visit all four outer regions before rounding their turns.
   const outerCells = [0, COLUMNS - 1, COLUMNS * (ROWS - 1), COLUMNS * ROWS - 1];
   const options = [...availableWalks()].map(([turns, paths]) =>
     ({turns, paths: paths.filter(path => path.length >= minimumCells &&
-      (markerCount < 8 || outerCells.every(cell => path.includes(cell))))}))
+      (lowerStart === undefined || (path[0] !== 0) === lowerStart) &&
+      (!coverCorners || outerCells.every(cell => path.includes(cell))))}))
     .filter(group => group.paths.length)
     .sort((a, b) => Math.abs(a.turns - targetTurns) - Math.abs(b.turns - targetTurns));
   const {turns, paths: choices} = options[0];
@@ -60,6 +61,28 @@ export function randomRouteCurves(rng, targetTurns, markerCount = 10) {
       ys[row] + (edge ? (rng() - .5) * 16 : row === 0 ? -50 - 35 * rng() : row === ROWS - 1 ? 20 + 20 * rng() : (rng() - .5) * 40)));
     return {x, y};
   });
+  return roundedWalk(rng, waypoints, turns);
+}
+
+// The densest pages may need five separate columns to make room for the tall
+// landmarks. An odd number keeps the entrance and exit on opposing rows.
+export function columnRouteCurves(rng, lowerStart) {
+  const left = 302 + rng() * 24, right = 1250 + rng() * 60;
+  const waypoints = [];
+  for (let column = 0; column < 5; column++) {
+    const edge = column === 0 || column === 4;
+    const x = left + (right - left) * column / 4;
+    const top = edge ? 355 + rng() * 20 : 250 + rng() * 102;
+    const bottom = edge ? 697 + rng() * 34 : 706 + rng() * 70;
+    const lower = (column % 2 === 0) === lowerStart;
+    for (const y of lower ? [bottom, top] : [top, bottom]) {
+      waypoints.push({x: x + (rng() - .5) * (edge ? 8 : 55), y});
+    }
+  }
+  return roundedWalk(rng, waypoints, 8, true);
+}
+
+function roundedWalk(rng, waypoints, turns, narrow = false) {
   const result = [];
   let cursor = waypoints[0];
   const straight = end => {
@@ -70,7 +93,7 @@ export function randomRouteCurves(rng, targetTurns, markerCount = 10) {
   straight(joins[0]);
   for (let index = 1; index < waypoints.length - 1; index++) {
     const corner = waypoints[index], entry = joins[index - 1], exit = joins[index];
-    const rounding = .6 + .13 * rng();
+    const rounding = narrow ? .75 + .09 * rng() : .6 + .13 * rng();
     result.push(pathRecord(null, null, entry, toward(entry, corner, rounding), toward(exit, corner, rounding), exit));
     cursor = exit;
   }
@@ -80,18 +103,24 @@ export function randomRouteCurves(rng, targetTurns, markerCount = 10) {
 
 // Short last pages open toward the right rather than sampling the beginning of
 // a long folded walk. Their horizontal span grows with their marker count.
-export function forwardRouteCurves(rng, markerCount = 5) {
-  const lower = rng() < .5;
+export function forwardRouteCurves(rng, markerCount = 5, lower = rng() < .5) {
   const left = 300 + rng() * 20;
   const width = Math.min(980, 340 + Math.max(0, markerCount - 2) * 155) + 35 * rng();
   const right = left + width;
   const startY = lower ? 712 + 16 * rng() : 353 + 16 * rng();
   const endY = lower ? 353 + 16 * rng() : 712 + 16 * rng();
   const points = [{x:left, y:startY}];
-  const interior = markerCount < 4 ? 1 : 2 + Math.floor(rng() * 2);
+  // Six and seven markers need extra length, particularly when several
+  // are landmarks. Alternate high and low bends while advancing rightward.
+  const interior = markerCount >= 6 ? (markerCount - 5) * 2 : markerCount < 4 ? 1 : 2 + Math.floor(rng() * 2);
   for (let index = 1; index <= interior; index++) {
     const t = index / (interior + 1);
     const x = left + width * (t + (rng() - .5) * .09);
+    if (markerCount >= 6) {
+      const bottom = (index % 2 === 0) === lower;
+      points.push({x, y: bottom ? 709 + rng() * 65 : 247 + rng() * 70});
+      continue;
+    }
     const baseline = startY + (endY - startY) * t;
     const deviation = markerCount < 4 ? (rng() - .5) * 170 : (rng() < .5 ? -1 : 1) * (100 + 125 * rng());
     points.push({x, y:Math.max(270, Math.min(755, baseline + deviation))});
@@ -100,6 +129,8 @@ export function forwardRouteCurves(rng, markerCount = 5) {
   const widths = points.slice(1).map((point, index) => point.x - points[index].x);
   const grades = widths.map((width, index) => (points[index + 1].y - points[index].y) / width);
   const slopes = monotoneSlopes(widths, grades);
+  // Leave the last steep bend horizontally so the flag fits on the island.
+  if (markerCount >= 6) slopes[slopes.length - 1] = 0;
   const paths = points.slice(1).map((end, index) => {
     const start = points[index], third = widths[index] / 3;
     return pathRecord(null,null,start,{x:start.x+third,y:start.y+slopes[index]*third},

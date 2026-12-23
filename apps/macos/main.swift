@@ -94,6 +94,8 @@ final class AssetServer {
             do {
                 let response = try lessonPreview(String(decoded.dropFirst("/vibe-improve/lesson-preview/".count)), headers["range"], pieces[0] == "HEAD")
                 reply(connection, code: response.code, data: response.data, headers: response.headers, stream: response.stream)
+            } catch LessonError.resourceMissing {
+                reply(connection, code: "404 Not Found", data: Data(), headers: ["X-Vibe-Resource-Status": "missing"])
             } catch { reply(connection, code: "404 Not Found", data: Data()) }
             return
         }
@@ -546,12 +548,18 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                               UUID(uuidString: id) != nil, UUID(uuidString: version) != nil, let preview = lessonPreview
                         else { throw LessonError.invalid }
                         result = try preview.issue(identity, ref: ResourceSelection(id: id, version: version))
+                    case "lesson.refreshResource":
+                        guard Set(value.keys) == identityKeys.union(["ref"]), let fields = value["ref"] as? [String: String],
+                              Set(fields.keys) == ["id", "version"], let id = fields["id"], let version = fields["version"],
+                              UUID(uuidString: id) != nil, UUID(uuidString: version) != nil, let library = resourceLibrary
+                        else { throw LessonError.invalid }
+                        result = try store.refreshResource(identity, ref: ResourceSelection(id: id, version: version), library: library)
                     default: throw LessonError.invalid
                     }
                 }
                 DispatchQueue.main.async { replyHandler(result, nil) }
             } catch {
-                let code = (error as? LessonError)?.rawValue ?? (error as? LessonAgentError)?.rawValue ?? (error as? PlanningAgentError)?.rawValue ?? (error as? AgentError)?.rawValue ?? LessonError.storage.rawValue
+                let code = (error as? LessonError)?.rawValue ?? (error as? ResourceError)?.rawValue ?? (error as? LessonAgentError)?.rawValue ?? (error as? PlanningAgentError)?.rawValue ?? (error as? AgentError)?.rawValue ?? LessonError.storage.rawValue
                 diagnosticLog.record("native.lesson.failed", level: "warn", resultCode: code)
                 DispatchQueue.main.async { replyHandler(nil, code) }
             }

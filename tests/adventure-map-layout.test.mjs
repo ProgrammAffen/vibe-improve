@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_ROUTE_NODES, validateRoute } from '../packages/domain/route-validation.mjs';
-import { createRouteMapPages, MAX_PAGE_NODES, pawPlacement } from '../packages/map-layout/index.mjs';
+import { createMapPageVariant, createRouteMapPages, MAX_PAGE_NODES, pawPlacement } from '../packages/map-layout/index.mjs';
 
 const terrains = ['grassland', 'snow', 'ocean', 'desert', 'river-valley', 'volcanic-belt', 'forest', 'yardang', 'cavern'];
 
@@ -32,6 +32,54 @@ test('short routes use one page and balanced cuts keep chapter landmarks and fir
   assert(wholeChapters.every(page => !page.continuation));
   assert(createRouteMapPages(routeWithLessons([7, 9])).every(page => page.nodes.length <= MAX_PAGE_NODES));
   assert.deepEqual(markerCounts(createRouteMapPages(routeWithLessons(Array(9).fill(1)))), [10, 8]);
+});
+
+test('near-even page breaks preserve whole chapters and avoid an isolated final lesson', () => {
+  for (const sizes of [[7, 5], [5, 7]]) {
+    const pages = createRouteMapPages(routeWithLessons(sizes));
+    assert.deepEqual(markerCounts(pages), sizes.map(size => size + 1));
+    assert.ok(pages.every(page => !page.continuation && !page.continuesToNextPage));
+  }
+  const split = createRouteMapPages(routeWithLessons([10, 7]));
+  assert.deepEqual(markerCounts(split), [9, 10]);
+  assert.equal(split[1].continuedChapter.firstLesson, 9);
+  assert.equal(split[1].continuedChapter.lastLesson, 10);
+});
+
+test('the next page picks up across the right edge at the same height, including alternate layouts', () => {
+  for (const sizes of [[4, 3, 4, 3], [8, 1, 2], [40], Array(15).fill(1)]) {
+    const pages = createRouteMapPages(routeWithLessons(sizes));
+    for (const [index, page] of pages.slice(1).entries()) {
+      const previous = pages[index], last = previous.nodes.at(-1), first = page.nodes[0];
+      assert.ok(last.x > 1050 && first.x <= 370);
+      assert.ok(Math.abs(last.y - first.y) < 60);
+      assert.equal(previous.continuesToNextPage, page.continuation);
+      if (page.continuation) {
+        assert.equal(first.chapter, last.chapter);
+        assert.equal(first.lesson, last.lesson + 1);
+      } else {
+        assert.equal(first.kind, 'chapter');
+        assert.equal(first.chapter, last.chapter + 1);
+      }
+      const alternate = createMapPageVariant(page, 1);
+      if (alternate) assert.ok(Math.abs(last.y - alternate.nodes[0].y) < 60);
+    }
+  }
+});
+
+test('short terminal trails fit three landmarks and their flag in either direction', () => {
+  const directions = new Set();
+  for (const sizes of [[1, 1, 2], [1, 2, 1], [2, 1, 1]]) {
+    for (const seed of [0, 1]) {
+      const [page] = createRouteMapPages(routeWithLessons(sizes, 'compact-landmarks-' + seed));
+      directions.add(page.nodes[0].y < page.nodes.at(-1).y);
+      assert.equal(page.nodes.length, 7);
+      assert.ok(page.spacing >= 125);
+      assert.ok(page.finish.x > page.nodes.at(-1).x);
+      for (const path of page.paths) assert.ok(path.start.x <= path.end.x);
+    }
+  }
+  assert.equal(directions.size, 2);
 });
 
 test('38 lessons span four balanced pages and use only the terrains required by density', () => {

@@ -13,6 +13,18 @@ export const newCanvasText = (content = emptyCanvasDocument()): LessonBlock => (
 export const appendToLesson: LessonCanvasInsertion = (current, added) =>
   added.length ? [...current, ...added] : current;
 
+/** Backspace may remove the last blank paragraph's outer segment, but must
+ * never discard a note, question, reference, heading or non-text content. */
+export function removeEmptyCanvasText(blocks: LessonBlock[], id: string, protectedIds: ReadonlySet<string> = new Set()): LessonBlock[] {
+  const block = blocks.find(item => item.id === id);
+  if (!block || blocks.length <= 1 || block.kind !== 'text' || block.collapsed || block.title || block.records.length || protectedIds.has(id)) return blocks;
+  const doc = block.content ?? emptyCanvasDocument();
+  const paragraph = doc.content?.[0];
+  if (doc.type !== 'doc' || doc.content?.length !== 1 || paragraph?.type !== 'paragraph' || paragraph.content?.length) return blocks;
+  if (blocks.some(item => item.records.some(record => record.references?.some(reference => reference.blockId === id)))) return blocks;
+  return blocks.filter(item => item.id !== id);
+}
+
 /** Remember a document position while a file picker or resource dialog has focus. */
 export function insertionAtText(id: string, editor: Editor): LessonCanvasInsertion {
   const {doc, selection, schema} = editor.state;

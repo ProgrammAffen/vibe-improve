@@ -77,6 +77,34 @@ final class ResourcePreviewWindows: NSObject, NSWindowDelegate {
     func open(_ item: LearningResource, location: ResourceLocation?) -> Bool {
         guard !item.removed, !item.isLink else { return false }
         guard let url = try? ResourceExtractors.fileURL(item) else { return false }
+        let verifiedTextMime = item.lessonMimeType.flatMap { $0.hasPrefix("text/") ? $0 : nil }
+        if let mime = verifiedTextMime {
+            // Open arbitrary imported source safely instead of asking the
+            // shell or default application to launch an unknown file type.
+            if let bytes = try? ResourceExtractors.read(url, stamp: item.stamp, maximum: 16 * 1024 * 1024),
+               let text = ResourceExtractors.lessonTextDecoded(bytes, mime: mime) {
+                openText(title: item.name, text: text, source: true)
+                return true
+            }
+            guard (try? ResourceExtractors.fileURL(item)) != nil else { return false }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            return true
+        }
+        if ResourceExtractors.isPlainText(url.pathExtension) {
+            // JSON, HTML and source code are documents, not programs to launch.
+            // Read the authorized version as plain text, including legacy
+            // resources previously classified as generic files.
+            if let bytes = try? ResourceExtractors.read(url, stamp: item.stamp, maximum: 16 * 1024 * 1024),
+               let text = ResourceExtractors.decoded(bytes) {
+                openText(title: item.name, text: text, source: true)
+                return true
+            }
+            // Very large or differently encoded files can still be found and
+            // opened manually, without launching their default executable.
+            guard (try? ResourceExtractors.fileURL(item)) != nil else { return false }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            return true
+        }
         if item.format == "pdf", let bytes = try? ResourceExtractors.read(url, stamp: item.stamp, maximum: 32 * 1024 * 1024),
            let document = PDFDocument(data: bytes), !document.isLocked {
             let view = PDFView()
@@ -103,10 +131,17 @@ final class ResourcePreviewWindows: NSObject, NSWindowDelegate {
     }
 
     func openTranscript(title: String, text: String) {
+        openText(title: title, text: text)
+    }
+
+    private func openText(title: String, text: String, source: Bool = false) {
         let scrollView = NSTextView.scrollableTextView()
         guard let view = scrollView.documentView as? NSTextView else { return }
         view.isEditable = false
-        view.font = .systemFont(ofSize: 15)
+        view.isSelectable = true
+        view.isRichText = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.font = source ? .monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 15)
         view.textContainerInset = NSSize(width: 24, height: 20)
         view.string = text
         show(title, body: scrollView)

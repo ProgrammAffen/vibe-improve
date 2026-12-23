@@ -4,12 +4,25 @@ import {readFile} from 'node:fs/promises';
 
 const src = file => readFile('apps/local-ui/src/' + file, 'utf8');
 
-test('game button interaction contrast uses light ink on a darkened plate, including learning themes', async () => {
+test('game buttons keep their ink contrast while hover darkens plates only slightly', async () => {
   const buttons = await src('buttons.css');
   const theme = await src('components/lesson-desk.css');
   const dialogs = await src('dialogs.css');
   assert.match(buttons, /\.game-button\.game-button\{[^}]+--button-engaged-ink:var\(--button-ink-light\)/);
-  assert.match(buttons, /\.game-button\.game-button--secondary\{[^}]+--button-art-hover:brightness\(\.50\)/);
+  const routes = await src('components/routes.css');
+  const menu = await src('components/route-editor.css');
+  assert.match(menu, /\.route-editor-menu>button:not\(:disabled\):is\(:hover,:focus-visible,\.is-open\)\{background:var\(--button-warm-hover\)/);
+  const secondary = buttons.match(/\.game-button\.game-button--secondary\{([^}]+)\}/)[1];
+  assert.match(secondary, /--button-engaged-ink:var\(--button-ink-dark\)/);
+  assert.match(secondary, /--button-art-hover:var\(--button-light-hover\)/);
+  assert.doesNotMatch(buttons, /--secondary[^{}]*\.game-button-icon\s*\{[^}]*invert/);
+  assert.match(routes, /\.route-stone[^{}]*:hover[^{}]*\.route-stone-art\{filter:var\(--button-light-hover\)/);
+  for (const plate of ['art', 'light']) {
+    const brightness = state => Number(buttons.match(new RegExp('--button-' + plate + '-' + state + ':brightness\\(([.\\d]+)\\)'))[1]);
+    const hover = brightness('hover'), pressed = brightness('pressed');
+    assert.ok(hover >= .9 && hover < 1, plate + ' stays close to its resting color');
+    assert.ok(pressed >= .8 && pressed < hover, plate + ' has a distinct press state');
+  }
   assert.match(theme, /\.notebook-header \.game-button\.game-button\.notebook-finish-button\s*\{[^}]*--button-rest-ink:var\(--nb-shell-deep\)/);
   assert.doesNotMatch(theme, /\.game-button--secondary\s+\.game-button-label\s*\{\s*color:/);
   assert.doesNotMatch(dialogs, /\.game-button--primary[^{}]*:focus-visible[^{}]*\{[^}]*color:#151310/);
@@ -23,7 +36,7 @@ test('learning toolbar can fold commands without removing their implementations'
   assert.match(toolbar, /const moreActions = \[\.\.\.formatting, \.\.\.blocks, \.\.\.insert, \.\.\.history, \.\.\.conversation\]/);
   assert.match(toolbar, /<GameSelect className="lesson-rich-more"/);
   assert.match(toolbar, /options=\{moreActions\.map/);
-  assert.match(toolbar, /action\?\.run\(\)/);
+  assert.match(toolbar, /if \(action && !unavailable\(action\)\) action\.run\(\)/);
 });
 
 test('learning workbench keeps both panes visible at every width, with fixed composer and themed focus', async () => {
@@ -47,11 +60,42 @@ test('workbench uses the shared selector for insertion and material actions and 
   const theme=await src('components/lesson-desk.css');
   assert.match(ui,/<GameSelect className="notebook-insert-control"[^\n]*minMenuWidth=\{174\}/);
   assert.match(ui,/<GameSelect className="notebook-material-menu"/);
-  for(const choice of ['file','pdf','web','gallery','media','library'])assert.ok(ui.includes('value:"'+choice+'"'),choice);
+  const selection=ui.match(/<GameSelect className="notebook-insert-control"[\s\S]*?onChange=\{beginInsert\}\/>/)?.[0] ?? '';
+  assert.deepEqual([...selection.matchAll(/value:"([a-z]+)"/g)].map(match=>match[1]),['image','gallery','file','web','formula','code']);
+  assert.match(ui,/kind==='code'\)\{canvas.current\?\.insertCodeBlock\(\)/);
+  for (const title of ['图片','多幅图片','本地文件','链接','公式'])assert.ok(selection.includes('t("'+title+'"'),title);
+  assert.match(ui,/onClick=\{manageMaterials\}><FolderOpen/);
+  assert.match(ui,/onChooseLibrary=\{\(\) => setPickerOpen\(true\)\}/);
+  assert.match(ui,/kind==='image'\)void chooseMaterials\('singleImage'\)/);
+  assert.match(ui,/kind==='gallery'\)void chooseMaterials\('image'\)/);
+  assert.match(ui,/kind==='formula'\)\{canvas.current\?\.openFormula\(\)/);
+  assert.match(ui,/kind==='file'\)void chooseMaterials\(\)/);
   assert.match(ui,/<ContinuousLessonEditor/);
   assert.doesNotMatch(ui,/notebook-insert-menu|notebook-narrow-switch/);
   assert.match(theme,/\.notebook-page \.continuous-lesson-block\s*\{max-width:var\(--nb-measure\)/);
   assert.match(theme,/\.notebook-note-preview\s*\{max-height:150px;overflow:hidden/);
+});
+
+test('folding a material hides only its preview and keeps the header and footer controls in place', async () => {
+  const ui = await src('components/NotebookLesson.tsx');
+  const theme = await src('components/lesson-desk.css');
+  const card = ui.match(/<article className=\{`notebook-cell [\s\S]*?<\/article>/)?.[0] ?? '';
+  const header = card.match(/<div className="notebook-cell-header">[\s\S]*?(?=\{\(!block\.collapsed\|\|expanded\))/)?.[0] ?? '';
+  const footer = card.match(/<footer className="notebook-cell-footer">([\s\S]*?)<\/footer>/)?.[1] ?? '';
+
+  assert.match(header, /<div className="notebook-cell-actions">[\s\S]*?className="notebook-reader-action"[\s\S]*?className="notebook-material-menu"[\s\S]*?className="notebook-cell-fold"/);
+  const reading = header.match(/className="notebook-reader-action"[\s\S]*?<\/button>/)?.[0] ?? '';
+  assert.match(reading, />\{expanded\?<ArrowLeft\/>:<Maximize2\/>\}<\/button>$/,
+    'the reading button must not insert a label only in the folded state');
+  assert.doesNotMatch(header, /askAbout\(|addNote\(/);
+  assert.match(footer, /^\s*<button onClick=\{\(\)=>askAbout\(/);
+  assert.match(footer, /<button onClick=\{\(\)=>addNote\(/);
+  assert.match(card, /\{\(!block\.collapsed\|\|expanded\)&&<div className="notebook-cell-content">/);
+  assert.doesNotMatch(ui + theme, /data-compact-row/,
+    'no special one-row layout may shift the footer buttons into the folded card header');
+  assert.match(theme, /\.notebook-cell-actions\s*\{[^}]*display:flex;[^}]*flex:none/);
+  assert.match(theme, /\.notebook-cell-actions > button,\.notebook-page \.notebook-material-menu \.game-select-trigger\s*\{[^}]*width:30px;[^}]*min-width:30px/);
+  assert.match(theme, /\.notebook-cell-footer\s*\{[^}]*display:flex;[^}]*border-top:1px solid var\(--nb-edge\)/);
 });
 
 test('the approved lesson chrome has a real section badge and assistant title but no decorative journal plaque', async () => {
@@ -62,6 +106,39 @@ test('the approved lesson chrome has a real section badge and assistant title bu
   assert.match(ui, /className="notebook-chat-tabs"/);
   assert.match(ui, /aria-label=\{t\("智能体设置",\s*"Agent settings"\)\}/);
   assert.match(ui, /aria-label=\{t\("收起助手",\s*"Hide assistant"\)\}/);
+});
+
+test('both agent triggers open one floating panel next to the initiating button', async () => {
+  const ui = await src('components/NotebookLesson.tsx');
+  const settings = await src('components/LessonAgentSettings.tsx');
+  const css = await src('components/lesson-desk.css');
+  assert.match(ui, /settingsTrigger\("header"\)/);
+  assert.match(ui, /notebook-composer-model[^>]*settingsTrigger\("composer"\)/);
+  assert.match(ui, /"aria-controls": expanded \? settingsId/);
+  assert.equal(ui.match(/<LessonAgentSettings\b/g)?.length, 1);
+  assert.match(settings, /role="dialog"/);
+  assert.match(settings, /button\.getBoundingClientRect\(\)/);
+  assert.match(settings, /new ResizeObserver/);
+  assert.match(settings, /<PlanningAgentControl/);
+  assert.match(settings, /<PlanningModelControls/);
+  assert.match(css, /\.notebook-agent-settings\s*\{[^}]*position:absolute/);
+});
+
+test('learning goals live in a title-side disclosure, not inside the editable document', async () => {
+  const ui = await src('components/NotebookLesson.tsx');
+  const css = await src('components/lesson-desk.css');
+  const header = ui.match(/<header className="notebook-header">([\s\S]*?)<\/header>/)?.[1] ?? '';
+  assert.match(header, /<h1[^>]*>\{node\.title\}<\/h1>\s*<GameButton[^>]*notebook-goals-button[\s\S]*?aria-haspopup="dialog"[\s\S]*?setGoalsOpen\(true\)/);
+  assert.doesNotMatch(header, /estimatedMinutes|node\.requirement|notebook-lesson-meta/);
+  const documentPanel = ui.match(/<section className="notebook-paper"[\s\S]*?<\/section>/)?.[0] ?? '';
+  assert.match(documentPanel, /<ContinuousLessonEditor/);
+  assert.doesNotMatch(documentPanel, /notebook-goals|goalsOpen/);
+  const dialog = ui.match(/\{goalsOpen&&<Modal[^>]*notebook-goals-dialog[\s\S]*?<\/Modal>\}/)?.[0] ?? '';
+  assert.match(dialog, /focusHeading[\s\S]*?setGoalsOpen\(false\)/);
+  for (const field of ['node.estimatedMinutes', 'node.requirement', 'node.objectives', 'node.activities', 'node.review']) assert.ok(dialog.includes(field), field);
+  assert.match(ui, /\[goalsOpen,setGoalsOpen\]=useState\(false\)/);
+  assert.match(css, /notebook-goals-button[\s\S]*?flex:none/);
+  assert.match(css, /continuous-lesson-editor:first-child\s*\{padding-block-start:var\(--nb-document-top\)\}/);
 });
 
 test('lesson reply avatars use the installed agent brand registry instead of a decorative placeholder', async () => {
@@ -102,4 +179,97 @@ test('new assistant messages preserve verified provider identity through save an
   candidate.blocks[0].records[0].messages[1].provider=providers[0];
   candidate.blocks[0].records[0].messages[1].role='user';
   assert.throws(()=>validateLessonWorkspace(candidate,identity),/LESSON_INVALID/);
+});
+
+test('editable paper uses compact line height, paragraph and list spacing and responsive gutters', async () => {
+  const theme = await src('components/lesson-desk.css');
+  const editor = await src('lesson-editor/RichEditor.tsx');
+  assert.match(editor, /className=\{`lesson-rich-editor /);
+  assert.match(theme, /\.notebook-page \.lesson-rich-editor\.continuous-prose,\.notebook-page \.notebook-note-desk \.lesson-rich-editor\s*\{line-height:1\.5\}/);
+  assert.match(theme, /\.lesson-rich-content p\s*\{margin-block:\.35em\}/);
+  assert.match(theme, /\.lesson-rich-content li > p\s*\{margin-block:\.05em\}/);
+  assert.match(theme, /--nb-gutter:clamp\(14px,2\.1vw,32px\)/);
+  assert.match(theme, /@media\(max-width:980px\)\{[^\n]*--nb-gutter:16px/);
+  assert.match(theme, /--nb-gutter:10px/);
+});
+
+test('the learning document uses locally bundled Sarasa UI SC only for prose', async () => {
+  const theme = await src('components/lesson-desk.css');
+  const rich = await src('lesson-editor/rich-editor.css');
+  const prepare = await readFile('scripts/prepare-assets.mjs','utf8');
+  const manifest = JSON.parse(await readFile('assets/manifest.json','utf8'));
+  for (const [filename, weight, style] of [
+    ['Regular', 400, 'normal'],
+    ['Bold', 700, 'normal'],
+    ['Italic', 400, 'italic'],
+    ['BoldItalic', 700, 'italic'],
+  ]) {
+    const name = `SarasaUiSC-${filename}.ttf`;
+    assert.ok(theme.includes(`src:url('/assets/fonts/${name}') format('truetype');font-weight:${weight};font-style:${style}`), name);
+    assert.ok(prepare.includes(`'fonts/${name}'`), name);
+    const asset = manifest.assets.find(asset => asset.path === `assets/fonts/${name}`);
+    assert.ok(asset, name);
+    assert.match(asset.license, /OFL/i);
+    assert.equal(asset.licenseFile,'assets/licenses/SarasaGothic-OFL.txt');
+    assert.ok((await readFile(asset.path)).length > 0, name);
+  }
+  assert.ok(prepare.includes("'licenses/SarasaGothic-OFL.txt'"));
+  assert.match(await readFile('assets/licenses/SarasaGothic-OFL.txt','utf8'), /SIL OPEN FONT LICENSE/i);
+  const usages = theme.split('\n').filter(line => line.includes('font-family:"VibeEditorSarasa"') && !line.startsWith('@font-face'));
+  assert.deepEqual(usages,['.notebook-page .continuous-prose .lesson-rich-content {font-family:"VibeEditorSarasa",var(--nb-font)}']);
+  assert.match(theme, /\.notebook-page \.continuous-prose \.lesson-rich-content h1,\s*\.notebook-page \.continuous-prose \.lesson-rich-content h2,\s*\.notebook-page \.continuous-prose \.lesson-rich-content h3\s*\{\s*font-family:inherit;font-weight:700/);
+  assert.match(rich, /\.lesson-rich-content code\s*\{[^}]*ui-monospace/);
+});
+
+test('both formula entries use the caret or append to a material-only document only after confirmation', async () => {
+  const canvas = await src('lesson-editor/ContinuousLessonEditor.tsx');
+  const rich = await src('lesson-editor/RichEditor.tsx');
+  const ui = await src('components/NotebookLesson.tsx');
+  const toolbar = await src('lesson-editor/RichEditorToolbar.tsx');
+  assert.match(ui, /onInsertFormula=\{!noteFocus && !blocked \? \(\) => beginInsert\('formula'\)/);
+  assert.match(toolbar, /id: 'formula'.*run: onInsertFormula/);
+  const opening = canvas.slice(canvas.indexOf('openFormula() {'), canvas.indexOf('function appendFormula'));
+  assert.match(opening,/openMathEditor\(previous\);[\s\S]*?TextSelection\.atEnd\(editor\.state\.doc\)[\s\S]*?openMathEditor\(editor\);[\s\S]*?setAppendingFormula\(true\)/);
+  assert.doesNotMatch(opening, /onChangeBlocks\(|newCanvasText\(/);
+  assert.match(canvas, /onClose=\{\(\) => setAppendingFormula\(false\)\} onSave=\{appendFormula\}/);
+  assert.match(canvas,/function appendFormula[\s\S]*?pendingFocus\.current = added\.id;[\s\S]*?onChangeBlocks\(current => \[\.\.\.current, added\]\)/);
+  assert.match(rich,/surface\.addEventListener\(MATH_EDITOR_EVENT, editMath\);[\s\S]*?callbacks\.current\.onReady\?\.\(editor\);/);
+});
+
+test('Mermaid frames use unscaled drawing dimensions with bounded height and independent overflow', async () => {
+  const css = await src('lesson-editor/lesson-code.css');
+  const diagram = await src('lesson-editor/DiagramZoom.tsx');
+  const view = await src('lesson-editor/CodeBlockView.tsx');
+  assert.match(view, /<DiagramZoom [^>]*size=\{result\.size\}/);
+  assert.match(diagram, /const size = drawingSize \?\? fallback/);
+  assert.match(diagram, /className="lesson-diagram-size" style=\{size\}/);
+  assert.match(diagram, /style=\{diagramImageSize\(size, scale\)\}/);
+  assert.match(css, /--diagram-limit:\s*min\(65vh,\s*640px\)/);
+  assert.match(css, /\.lesson-code-diagram\s*\{[^}]*max-height:var\(--diagram-limit\)/);
+  assert.match(css, /\.lesson-diagram-viewport\s*\{[^}]*position:absolute[^}]*overflow:auto/);
+  assert.match(css, /\.lesson-code-body:has\(\.lesson-diagram-size\) \.lesson-code-source\s*\{[^}]*contain:size/);
+  assert.match(css, /\.lesson-code-diagram:has\(\.lesson-diagram-size\)\s*\{[^}]*max-width:clamp\([^)]*60cqi\)/);
+});
+
+test('the formula dialog exposes both layouts, live preview and recovery for an unfinished formula', async () => {
+  const ui = await src('lesson-editor/FormulaDialog.tsx');
+  assert.match(ui, /role="radiogroup"/);
+  assert.match(ui, /data-modal-autofocus="true"/);
+  assert.match(ui, /displayMode: display, throwOnError: true, trust: false/);
+  assert.match(ui, /aria-invalid=\{html === null\}/);
+  assert.match(ui, /!event\.nativeEvent\.isComposing.*event\.nativeEvent\.keyCode !== 229.*event\.key === 'Enter'/);
+  assert.match(ui, /disabled=\{empty\}/);
+  assert.match(ui, /保留源码/);
+});
+
+test('a mixed lesson import reports the unsupported filenames and inserts accepted resources', async () => {
+  const ui = await src('components/NotebookLesson.tsx');
+  const dialog = await src('components/ResourceDialog.tsx');
+  const service = await src('resources/service.ts');
+  assert.match(service,/unsupportedFiles\?: string\[\]/);
+  assert.match(service,/export type LessonFileKind = [^;]*'singleImage'/);
+  assert.match(ui,/resourceFeedback\(report:ResourceImport\)[\s\S]*?report\.unsupportedFiles\?\.length\)[\s\S]*?reportMessage\(report,language,true\)/);
+  assert.match(ui,/const items=await refreshSelection\(report,before\);[\s\S]*?placeMaterials\(items,insert,kind==='image'/);
+  assert.match(dialog,/不支持以下文件格式，未导入：/);
+  assert.match(dialog,/Unsupported files \(not imported\):/);
 });

@@ -108,6 +108,8 @@ test('native notebook restart, conflict, resource isolation and byte-range previ
   const attributed=document();attributed.blocks[1].records[0].messages[0].provider='claude-code';
   await writeFile(join(run, 'workspace.json'), JSON.stringify(attributed));
   await writeFile(main, String.raw`import Foundation
+import CoreFoundation
+import Darwin
 let base = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let initial = CommandLine.arguments[2] == "initial"
 let runtime = try RuntimeDirectory(url: base.appendingPathComponent("Runtime"))
@@ -115,6 +117,7 @@ let project = "proj_12345678-1234-4234-8234-123456789abc"
 let identity = try LessonIdentity(["projectId": project, "routeId": "route_one", "nodeId": "node_one"])
 let ref = ResourceSelection(id: "12345678-1234-4234-8234-123456789abc", version: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 let webRef = ResourceSelection(id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd", version: "cccccccc-cccc-4ccc-8ccc-cccccccccccd")
+let missingRef = ResourceSelection(id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", version: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 let web = LearningResource(id: webRef.id, version: webRef.version, format: "web", name: "Guide", origin: "https://example.org/guide", planning: true, lessons: [], status: .ready)
 var linkedResources = [webRef]
 let file = base.appendingPathComponent("sample.txt")
@@ -128,6 +131,7 @@ let store = try LessonStore(runtime: runtime, validatorURL: base.appendingPathCo
     guard identity.projectId == project else { throw LessonError.resource }
     if selected == ref { return resource }
     if selected == webRef { return web }
+    if selected == missingRef { throw ResourceError.unavailable }
     throw LessonError.resource
 })
 func check(_ condition: Bool) { precondition(condition) }
@@ -153,6 +157,7 @@ if initial {
 let other = try LessonIdentity(["projectId": project, "routeId": "route_two", "nodeId": "node_one"])
 do { _ = try store.read(other); preconditionFailure("Unconfirmed route accepted") } catch LessonError.target {}
 let previews = LessonPreviewStore(store: store)
+do { _ = try previews.issue(identity, ref: missingRef); preconditionFailure("Missing library reference issued a grant") } catch LessonError.resource {}
 let issued = try previews.issue(identity, ref: ref)
 check(issued["mimeType"] as? String == "text/plain; charset=utf-8")
 let path = issued["url"] as! String
@@ -180,7 +185,181 @@ do { _ = try previews.response(token, range: nil, head: false); preconditionFail
 resource.removed = false
 try Data("changed source".utf8).write(to: file)
 do { _ = try previews.response(token, range: nil, head: false); preconditionFailure("Changed file accepted") } catch ResourceError.unavailable {}
+do { _ = try previews.issue(identity, ref: ref); preconditionFailure("Changed source issued a new grant") } catch LessonError.resourceChanged {}
 if initial {
+    // Reproduce npm's atomic replacement of a lockfile and recover the card
+    // through the real library without changing its stored old version.
+    let originalDirectory = base.appendingPathComponent("originals")
+    try FileManager.default.createDirectory(at: originalDirectory, withIntermediateDirectories: true)
+    let lockfile = originalDirectory.appendingPathComponent("package-lock.json")
+    let beforeBytes = Data("{\"name\":\"old source\"}\n".utf8)
+    let afterBytes = Data("{\"name\":\"current source\",\"version\":2}\n".utf8)
+    try beforeBytes.write(to: lockfile)
+    let refreshIdentity = try LessonIdentity(["projectId": project, "routeId": "route_one", "nodeId": "node_refresh"])
+    let anotherIdentity = try LessonIdentity(["projectId": project, "routeId": "route_one", "nodeId": "node_other"])
+    let scope = ResourceScope(routeId: refreshIdentity.routeId, nodeId: refreshIdentity.nodeId)
+    let anotherScope = ResourceScope(routeId: anotherIdentity.routeId, nodeId: anotherIdentity.nodeId)
+    let library = try ResourceLibrary(runtime: runtime, project: { id in
+        guard id == project else { throw ResourceError.unavailable }
+    }, extract: { _ in
+        preconditionFailure("Refreshing a notebook source must not parse it")
+    })
+    let importResult = try library.addFiles(project, urls: [lockfile], folder: false, scope: scope)
+    func selection(_ row: [String: Any]) -> ResourceSelection {
+        ResourceSelection(id: row["id"] as! String, version: row["version"] as! String)
+    }
+    let oldRef = selection((importResult["selected"] as! [[String: Any]])[0])
+    _ = try library.addExisting(project, ref: oldRef, scope: anotherScope)
+    _ = try library.addFiles(project, urls: [lockfile], folder: false, scope: nil)
+    let original = try library.item(project, ref: oldRef)
+    check(original.planning && original.lessons.contains(anotherScope))
+    let refreshStore = try LessonStore(runtime: runtime, validatorURL: base.appendingPathComponent("lesson.js"), context: { identity in
+        guard identity.projectId == project, identity.routeId == "route_one",
+              ["node_refresh", "node_other", "node_unlinked"].contains(identity.nodeId) else { throw LessonError.target }
+        return ["notebookResetRevision": 0]
+    }, resource: { identity, selected in try library.item(identity.projectId, ref: selected) })
+    var placed = try refreshStore.read(refreshIdentity)
+    placed["blocks"] = [["id": "source_card", "kind": "resource", "collapsed": false, "records": [],
+        "resource": ["id": oldRef.id, "version": oldRef.version]]]
+    _ = try refreshStore.save(refreshIdentity, expectedRevision: 0, workspace: placed)
+    let refreshPreviews = LessonPreviewStore(store: refreshStore)
+    let firstGrant = try refreshPreviews.issue(refreshIdentity, ref: oldRef)
+    let firstToken = String((firstGrant["url"] as! String).split(separator: "/").last!)
+    check(try refreshPreviews.response(firstToken, range: nil, head: false).data == beforeBytes)
+    try afterBytes.write(to: lockfile, options: .atomic)
+    check(ResourceExtractors.stamp(lockfile) != original.stamp)
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Changed source previewed") } catch LessonError.resourceChanged {}
+    check(try library.list(project, scope: scope).count == 1)
+    check(try library.item(project, ref: oldRef).stamp == original.stamp)
+    let unrelatedIdentity = try LessonIdentity(["projectId": project, "routeId": "route_one", "nodeId": "node_unlinked"])
+    do { _ = try refreshStore.refreshResource(unrelatedIdentity, ref: oldRef, library: library); preconditionFailure("Unlinked source refreshed") } catch LessonError.resource {}
+    do { _ = try refreshStore.refreshResource(refreshIdentity, ref: missingRef, library: library); preconditionFailure("Missing record refreshed") } catch LessonError.resource {}
+    let refreshed = try refreshStore.refreshResource(refreshIdentity, ref: oldRef, library: library)
+    let newRef = selection(refreshed)
+    check(newRef != oldRef)
+    check(refreshed["format"] as? String == "document" && refreshed["status"] as? String == "attachment")
+    let newItem = try library.item(project, ref: newRef)
+    check(!newItem.planning && newItem.lessons == [scope] && newItem.segments.isEmpty && newItem.jobId == nil)
+    let retainedOriginal = try library.item(project, ref: oldRef)
+    check(retainedOriginal.planning && retainedOriginal.stamp == original.stamp && retainedOriginal.lessons == [anotherScope])
+    check(try refreshStore.read(refreshIdentity)["revision"] as? Int == 1)
+    check(selection(try refreshStore.refreshResource(refreshIdentity, ref: oldRef, library: library)) == newRef)
+    check(selection(try refreshStore.refreshResource(refreshIdentity, ref: newRef, library: library)) == newRef)
+    check(try library.list(project, scope: scope).count == 1)
+    let currentGrant = try refreshPreviews.issue(refreshIdentity, ref: newRef)
+    let currentToken = String((currentGrant["url"] as! String).split(separator: "/").last!)
+    check(try refreshPreviews.response(currentToken, range: nil, head: false).data == afterBytes)
+    check(!ResourceExtractors.isLocalSourceMissing(newItem) && !ResourceExtractors.isLocalSourceMissing(original))
+    do { _ = try refreshPreviews.response(firstToken, range: nil, head: false); preconditionFailure("Old grant served changed file") } catch ResourceError.unavailable {}
+    do { _ = try refreshPreviews.issue(anotherIdentity, ref: oldRef); preconditionFailure("Other lesson silently changed version") } catch LessonError.resourceChanged {}
+
+    // Missing originals, final symlinks and substituted parent directories
+    // cannot be recovered by a backend action that only receives a ref.
+    let otherFile = base.appendingPathComponent("external.json")
+    try Data("different file".utf8).write(to: otherFile)
+    try FileManager.default.removeItem(at: lockfile)
+    check(ResourceExtractors.isLocalSourceMissing(original))
+    check(!ResourcePreviewWindows().open(original, location: nil))
+    if geteuid() != 0 {
+        // A missing child in an inaccessible parent is not distinguishable
+        // from a present child to the app. Never present it as confirmed lost.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: originalDirectory.path)
+        let misdiagnosed = ResourceExtractors.isLocalSourceMissing(original)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: originalDirectory.path)
+        check(!misdiagnosed)
+    }
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Missing source reported changed") } catch LessonError.resourceMissing {}
+    do { _ = try refreshPreviews.response(currentToken, range: nil, head: false); preconditionFailure("Missing original served from a grant") } catch LessonError.resourceMissing {}
+    do { _ = try refreshStore.refreshResource(refreshIdentity, ref: oldRef, library: library); preconditionFailure("Missing source refreshed") } catch LessonError.resourceMissing {}
+    do { _ = try refreshPreviews.issue(unrelatedIdentity, ref: oldRef); preconditionFailure("Unlinked source exposed missing-file state") } catch LessonError.resource {}
+    try FileManager.default.createSymbolicLink(at: lockfile, withDestinationURL: otherFile)
+    check(!ResourceExtractors.isLocalSourceMissing(original))
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Symlink source reported changed") } catch LessonError.resource {}
+    do { _ = try refreshStore.refreshResource(refreshIdentity, ref: oldRef, library: library); preconditionFailure("Symlink source refreshed") } catch LessonError.resource {}
+    try FileManager.default.removeItem(at: lockfile)
+    try FileManager.default.createSymbolicLink(at: lockfile, withDestinationURL: base.appendingPathComponent("absent.json"))
+    check(!ResourceExtractors.isLocalSourceMissing(original))
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Broken symlink was reported as missing") } catch LessonError.resource {}
+    try FileManager.default.removeItem(at: lockfile)
+    let externalDirectory = base.appendingPathComponent("external")
+    try FileManager.default.createDirectory(at: externalDirectory, withIntermediateDirectories: true)
+    try Data("outside".utf8).write(to: externalDirectory.appendingPathComponent("package-lock.json"))
+    try FileManager.default.removeItem(at: originalDirectory)
+    check(ResourceExtractors.isLocalSourceMissing(original))
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Missing parent was not recognized") } catch LessonError.resourceMissing {}
+    try Data("not a directory".utf8).write(to: originalDirectory)
+    check(ResourceExtractors.isLocalSourceMissing(original))
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Non-directory ancestor was not recognized") } catch LessonError.resourceMissing {}
+    try FileManager.default.removeItem(at: originalDirectory)
+    try FileManager.default.createSymbolicLink(at: originalDirectory, withDestinationURL: externalDirectory)
+    check(!ResourceExtractors.isLocalSourceMissing(original))
+    do { _ = try refreshPreviews.issue(refreshIdentity, ref: oldRef); preconditionFailure("Parent symlink reported changed") } catch LessonError.resource {}
+    do { _ = try refreshStore.refreshResource(refreshIdentity, ref: oldRef, library: library); preconditionFailure("Parent symlink source refreshed") } catch LessonError.resource {}
+    check(try library.list(project, scope: scope).count == 1)
+
+    // Older imports classified JSON as a generic "file". Preview must still
+    // recognize the original extension, and treat all source text as inert.
+    let plainFixtures = [
+        ("package-lock.json", "{\"name\":\"sample\",\"title\":\"中文\"}\n"),
+        ("CONFIG.JSON", "{\"enabled\":true}\n"),
+        ("settings.yaml", "enabled: true\n"),
+        ("notes.text", "A plain text note\n"),
+        ("example.html", "<section>Source code, not markup</section>\n"),
+        ("sample.js", "const answer = 42;\n")
+    ]
+    for (name, content) in plainFixtures {
+        let source = base.appendingPathComponent(name)
+        try Data(content.utf8).write(to: source)
+        resource = LearningResource(id: ref.id, version: ref.version, format: "file", name: name, origin: source.path, stamp: ResourceExtractors.stamp(source), planning: false, lessons: [ResourceScope(routeId: "route_one", nodeId: "node_one")], status: .attachment)
+        check(ResourceExtractors.format(source.pathExtension) == "document")
+        let extracted = ResourceExtractors.extract(resource)
+        check(extracted.status == .ready || extracted.status == .partial)
+        check(!extracted.segments.isEmpty)
+        let grant = try previews.issue(identity, ref: ref)
+        check(grant["mimeType"] as? String == "text/plain; charset=utf-8")
+        check(grant["name"] as? String == name)
+        let sourceToken = String((grant["url"] as! String).split(separator: "/").last!)
+        let sourceResponse = try previews.response(sourceToken, range: nil, head: false)
+        check(sourceResponse.code == "200 OK")
+        check(sourceResponse.headers["Content-Type"] == "text/plain; charset=utf-8")
+        check(sourceResponse.headers["Content-Security-Policy"] == "default-src 'none'; sandbox")
+        check(sourceResponse.headers["Cross-Origin-Resource-Policy"] == "same-origin")
+        check(sourceResponse.data == Data(content.utf8))
+        let ranged = try previews.response(sourceToken, range: "bytes=0-2", head: false)
+        check(ranged.code == "206 Partial Content" && ranged.data == Data(content.utf8.prefix(3)))
+    }
+    // Unknown suffix, extensionless and legacy text previews carry the
+    // actual charset in both the grant and response. Original bytes remain unchanged.
+    let legacyText = "学习资料 and source text\n"
+    let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+    let encodings: [(String, Data, String)] = [
+        ("Makefile", Data("all: build\n".utf8), "utf-8"),
+        ("source.weird", Data("中文和英文 source\n".utf8), "utf-8"),
+        ("utf16.source", Data([0xff, 0xfe]) + legacyText.data(using: .utf16LittleEndian)!, "utf-16le"),
+        ("utf32.source", Data([0xff, 0xfe, 0, 0]) + legacyText.data(using: .utf32LittleEndian)!, "utf-32le"),
+        ("GBK.txt", legacyText.data(using: gb)!, "gb18030")
+    ]
+    for (name, bytes, charset) in encodings {
+        let source = base.appendingPathComponent(name)
+        try bytes.write(to: source)
+        resource = LearningResource(id: ref.id, version: ref.version, format: "file", name: name,
+                                    origin: source.path, stamp: ResourceExtractors.stamp(source), planning: false,
+                                    lessons: [ResourceScope(routeId: "route_one", nodeId: "node_one")], status: .attachment)
+        let mime = "text/plain; charset=" + charset
+        let grant = try previews.issue(identity, ref: ref)
+        check(grant["mimeType"] as? String == mime)
+        let encodedToken = String((grant["url"] as! String).split(separator: "/").last!)
+        let encoded = try previews.response(encodedToken, range: nil, head: false)
+        check(encoded.headers["Content-Type"] == mime && encoded.data == bytes)
+        check(encoded.headers["X-Content-Type-Options"] == "nosniff")
+        try Data("Updated source of unknown suffix\n".utf8).write(to: source)
+        do { _ = try previews.issue(identity, ref: ref); preconditionFailure("Changed unknown text issued a grant") } catch LessonError.resourceChanged {}
+    }
+    let unsupported = base.appendingPathComponent("archive.zip")
+    try Data([0x50, 0x4B, 0x03, 0x04]).write(to: unsupported)
+    resource = LearningResource(id: ref.id, version: ref.version, format: "file", name: "archive.zip", origin: unsupported.path, stamp: ResourceExtractors.stamp(unsupported), planning: false, lessons: [ResourceScope(routeId: "route_one", nodeId: "node_one")], status: .attachment)
+    do { _ = try previews.issue(identity, ref: ref); preconditionFailure("Unsupported binary source previewed") } catch LessonError.resourceUnsupported {}
+
     let videoURL = base.appendingPathComponent("large-sparse.mp4")
     FileManager.default.createFile(atPath: videoURL.path, contents: Data())
     let video = try FileHandle(forWritingTo: videoURL)

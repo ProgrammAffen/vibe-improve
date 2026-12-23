@@ -91,6 +91,11 @@
   min-height: 0;
   object-fit: contain;
 }
+.notebook-gallery-frame > [role="status"] {
+  max-width:calc(100% - 88px);
+  text-align:center;
+  overflow-wrap:anywhere;
+}
 .notebook-gallery[data-expanded='true'] .notebook-gallery-frame {
   height: 65dvh;
 }

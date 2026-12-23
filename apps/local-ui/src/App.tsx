@@ -17,7 +17,7 @@ import AdventureMap from './components/AdventureMap';
 const LessonPage = lazy(() => import('./components/LessonPage'));
 import {planningError, planningService, type PlanningEntry} from './planning/service';
 import type {RouteDocument} from '../../../packages/domain/route-validation.mjs';
-import {Info, Mail, Pause, Play, TriangleAlert} from 'lucide-react';
+import {Info, KeyRound, Laptop, LogOut, Mail, RefreshCw, ShieldAlert, ShieldCheck, TentTree, TriangleAlert} from 'lucide-react';
 import {dateLabel, readLanguage, translate, type Language} from './i18n';
 import {logEvent} from './logger';
 import {passwordPair} from './password-validation';
@@ -27,6 +27,7 @@ import {formFieldForError, type FormField} from './form-error';
 import './styles.css';
 import './dialogs.css';
 import './app-ui.css';
+import './components/account-camp.css';
 
 type Snapshot = Awaited<ReturnType<typeof service.getSnapshot>>;
 type Page = 'home' | 'settings' | 'account' | 'projects' | 'new-project' | 'agents' | 'route-source' | 'planning' | 'map' | 'lesson';
@@ -514,8 +515,6 @@ export default function App() {
         <GameButton icon="gear" variant="secondary" onClick={() => navigate('settings')}>{t('设置', 'Settings')}</GameButton>
         <GameButton icon="exit" variant="danger" onClick={() => setFeatureNotice('exit')}>{t('退出', 'Exit')}</GameButton>
       </nav>
-      {!reducedMotion && <GameButton variant="secondary" className="home-motion" leadingIcon={sound.motion ? <Pause/> : <Play/>}
-        onClick={() => setSound(previous => ({...previous, motion: !previous.motion}))}>{sound.motion ? t('暂停动画', 'Pause animation') : t('播放动画', 'Play animation')}</GameButton>}
     </div>;
   }
 
@@ -531,14 +530,49 @@ export default function App() {
     const statusText = status === 'network_error' || status === 'checking' ? t('授权待检查', 'Check license') : status === 'device_revoked' ? t('当前设备已解绑', 'Device removed') : deviceLimitReached ? t('设备已达上限', 'Device limit reached') : needsDeviceBinding ? t('当前设备未绑定', 'Device not linked') : valid ? status === 'offline_valid' ? t('离线有效', 'Valid offline') : t('已激活', 'Activated') : expired ? t('已到期', 'Expired') : status === 'revoked' ? t('已撤销', 'Revoked') : status === 'invalid' ? t('授权异常', 'License needs attention') : t('未激活', 'Not activated');
     return <div className="detail-page account-page" data-layout-region="account">{detailsHeader()}
       <div className="account-layout">
-        <div className="account-character"><img src={`${ASSET}images/account-hamster-knight-v1.png`} alt={t('金丝熊骑士', 'Hamster knight')} /></div>
-        <section className="account-panel" aria-labelledby="account-title" data-layout-region="account-scroll">
-          <h1 id="account-title">{t('我的账户', 'My account')}</h1>
+        <div className="account-character">
+          <img src={ASSET + 'images/route-grassland-base-v2.png'} alt={t('背着行囊的金丝熊在溪边抬爪远眺', 'A backpacking hamster shading its eyes by a stream')} />
+        </div>
+        <section className="account-scroll" aria-labelledby="account-title">
+          <h1 id="account-title"><TentTree aria-hidden="true"/>{t('我的账户', 'My account')}</h1>
+          <div className="account-panel" data-layout-region="account-scroll">
           {!user ? <div className="signed-out-account"><p>{t('未登录', 'Not signed in')}</p><GameButton onClick={() => openAuth('login')}>{t('登录', 'Sign in')}</GameButton></div> : <>
-            <dl className="identity-list"><div><dt>{t('昵称', 'Nickname')}</dt><dd title={user.nickname}>{user.nickname}</dd></div><div><dt>{t('邮箱', 'Email')}</dt><dd title={user.email}>{user.email}</dd></div><div><dt>{t('授权状态', 'License')}</dt><dd><span className={`license-badge ${valid ? 'is-valid' : ''}`}>{statusText}</span></dd></div>{expiry && <div><dt>{t('有效期至', 'Valid until')}</dt><dd>{dateLabel(expiry, language)}</dd></div>}</dl>
+            <div className="account-identity">
+              <dl>
+                <dt className="visually-hidden">{t('昵称', 'Nickname')}</dt>
+                <dd className="account-name" dir="auto">{user.nickname || user.email}</dd>
+                {user.nickname && <><dt className="visually-hidden">{t('邮箱', 'Email')}</dt>
+                  <dd className="account-email"><Mail aria-hidden="true"/><bdi>{user.email}</bdi></dd></>}
+              </dl>
+              <button type="button" className="text-button" onClick={() => openAuth('change')} disabled={busy}>
+                <KeyRound aria-hidden="true"/>{t('修改密码', 'Change password')}
+              </button>
+            </div>
+            <div className="account-license" data-valid={valid}>
+              <div className="license-summary">
+                {valid ? <ShieldCheck aria-hidden="true"/> : <ShieldAlert aria-hidden="true"/>}
+                <dl>
+                  <div><dt className="visually-hidden">{t('授权状态', 'License')}</dt>
+                    <dd className="license-badge">{statusText}</dd></div>
+                  {expiry && <div className="license-expiry"><dt>{t('有效期至', 'Valid until')}</dt><dd>{dateLabel(expiry, language)}</dd></div>}
+                </dl>
+              </div>
+              <div className="account-tools">
+                <button type="button" className="text-button" onClick={() => run(() => service.refreshLicense())} disabled={busy}>{t('检查授权', 'Check license')}</button>
+                <GameButton onClick={openRedeem} disabled={busy || snapshot?.restoring}>{t('续期 / 兑换激活码', 'Renew / redeem code')}</GameButton>
+              </div>
+            </div>
             {!entitlementActive && <form className="activation-form" onSubmit={event => {event.preventDefault(); run(() => service.activate(activationCode.trim()), () => {setActivationCode(''); setSuccess(t('激活成功。', 'License activated.'));}, 'activation');}}><Field label={t('激活码', 'Activation code')} name="activation-code" error={fieldMessage('activation-code')} value={activationCode} onChange={event => {setActivationCode(event.target.value); clearFieldError('activation-code');}} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} required /><GameButton type="submit" disabled={busy || !activationCode.trim()}>{busy ? t('处理中…', 'Please wait…') : t('激活', 'Activate')}</GameButton></form>}
-            <div className="account-tools"><button type="button" className="text-button" onClick={() => openAuth('change')} disabled={busy}>{t('修改密码', 'Change password')}</button><button type="button" className="text-button" onClick={() => run(() => service.refreshLicense())} disabled={busy}>{t('检查授权', 'Check license')}</button><button type="button" className="text-button" onClick={openRedeem} disabled={busy || snapshot?.restoring}>{t('续期 / 兑换激活码', 'Renew / redeem code')}</button></div>
-            <section className="devices-section" aria-labelledby="devices-title" aria-busy={devicesState === 'loading'}><div className="device-heading"><h2 id="devices-title">{t('已绑定设备', 'Linked devices')}{snapshot?.devicesMaxDevices != null && <span className="device-capacity">{devices.length} / {snapshot.devicesMaxDevices}</span>}</h2><div className="device-actions">{needsDeviceBinding && <button type="button" className="text-button" onClick={() => run(() => service.requestDeviceBinding())} disabled={busy}>{t('绑定当前设备', 'Link this device')}</button>}<button type="button" className="text-button" onClick={() => void service.loadDevices(true).catch(() => {})} disabled={busy || devicesState === 'loading'}>{t('刷新设备', 'Refresh devices')}</button></div></div>
+            <section className="devices-section" aria-labelledby="devices-title" aria-busy={devicesState === 'loading'}>
+              <div className="device-heading">
+                <h2 id="devices-title">{t('已绑定设备', 'Linked devices')}{snapshot?.devicesMaxDevices != null && <span className="device-capacity">{devices.length} / {snapshot.devicesMaxDevices}</span>}</h2>
+                <div className="device-actions">
+                  {needsDeviceBinding && <button type="button" className="text-button" onClick={() => run(() => service.requestDeviceBinding())} disabled={busy}>{t('绑定当前设备', 'Link this device')}</button>}
+                  <button type="button" className="text-button" onClick={() => void service.loadDevices(true).catch(() => {})} disabled={busy || devicesState === 'loading'}>
+                    <RefreshCw aria-hidden="true"/>{t('刷新设备', 'Refresh devices')}
+                  </button>
+                </div>
+              </div>
               {devicesState === 'loading' && <p className="empty-devices" role="status">{t('正在加载设备…', 'Loading devices…')}</p>}
               {devicesState === 'idle' && <p className="empty-devices" role="status">{t('设备列表尚未加载', 'Devices not loaded')}</p>}
               {devicesState === 'error' && <p className="form-message is-error" role="alert">{t('设备列表加载失败。', 'Could not load devices.')} {snapshot?.devicesError}</p>}
@@ -546,12 +580,13 @@ export default function App() {
                 const deviceId = device.device_id ?? device.deviceId ?? device.id;
                 const current = device.is_current ?? device.isCurrent ?? deviceId === snapshot?.deviceId;
                 const deviceName = device.device_name ?? device.deviceName ?? device.name ?? t('设备', 'Device');
-                return <li key={deviceId} data-layout-region="device-card"><div className="device-details"><strong title={deviceName}>{deviceName}</strong>{current && <span className="device-current">{t('当前', 'This device')}</span>}<small>{dateLabel(device.last_seen_at ?? device.lastSeenAt, language)}</small></div><button type="button" className="text-button device-remove" onClick={() => setRemoveDevice(deviceId)} disabled={busy}>{t('移除', 'Remove')}</button></li>;
+                return <li key={deviceId} data-layout-region="device-card"><Laptop aria-hidden="true"/><div className="device-details"><strong title={deviceName}>{deviceName}</strong>{current && <span className="device-current">{t('当前', 'This device')}</span>}<small>{dateLabel(device.last_seen_at ?? device.lastSeenAt, language)}</small></div><button type="button" className="text-button device-remove" aria-label={t('移除设备 ', 'Remove device ') + deviceName} onClick={() => setRemoveDevice(deviceId)} disabled={busy}>{t('移除', 'Remove')}</button></li>;
               })}</ul>}
             </section>
             {warning && !fieldError && !auth && !redeemOpen && <p className="form-message is-error" role="alert">{warning}</p>}{success && !auth && !redeemOpen && <p className="form-message is-success" role="status">{success}</p>}
-            <div className="account-actions"><GameButton variant="secondary" onClick={() => run(() => service.logout(), () => {navigate('home');})} disabled={busy}>{t('退出登录', 'Sign out')}</GameButton></div>
+            <div className="account-actions"><GameButton variant="secondary" leadingIcon={<LogOut/>} onClick={() => run(() => service.logout(), () => {navigate('home');})} disabled={busy}>{t('退出登录', 'Sign out')}</GameButton></div>
           </>}
+          </div>
         </section>
       </div>
     </div>;

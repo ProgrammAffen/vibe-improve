@@ -5,51 +5,13 @@ import type {LessonSource} from './types';
 import {safeLink} from '../lesson-editor/import-content';
 import {ReaderSizeButton, type ReaderFocusProps} from './LessonReaderTools';
 import {useReaderVisibility} from './useReaderVisibility';
+import {readInlineGeometry, type InlineGeometry} from './inline-web-geometry';
 import './lesson-readers.css';
 import {readWebNoteRequest, readWebQuoteRequest, webSelectionSource, webNotes, type WebAnnotations} from './web-notes';
 
-type Rect = {x: number; y: number; width: number; height: number};
-type Edges = {left: number; top: number; right: number; bottom: number};
-type Geometry = {frame: Rect; clip: Rect; viewport: {width: number; height: number}};
 type WebPageState = 'loading' | 'ready' | 'failed';
 const stateEvent = 'vibe-inline-browser-state';
 const noteEvent = 'vibe-inline-note';
-const emptyClip: Rect = {x: 0, y: 0, width: 0, height: 0};
-const clippingOverflow = /^(auto|scroll|hidden|clip|overlay)$/;
-const coveringUI = '.game-select-options, .notebook-insert-menu, .notebook-toast';
-
-function intersect(a: Edges, b: Edges): Edges {
-  return {left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom)};
-}
-
-function hasArea(rect: Edges) {
-  return rect.right - rect.left >= 1 && rect.bottom - rect.top >= 1;
-}
-
-function readGeometry(slot: HTMLElement): Geometry {
-  const box = slot.getBoundingClientRect();
-  const viewport = {width: window.innerWidth, height: window.innerHeight};
-  const frame = {x: box.left, y: box.top, width: box.width, height: box.height};
-  let clip = intersect(box, {left: 0, top: 0, right: viewport.width, bottom: viewport.height});
-  const hidden = {frame, clip: emptyClip, viewport};
-  if (document.hidden || !hasArea(clip) || slot.closest('[inert], [aria-hidden="true"], [data-inline-web-paused]') || document.querySelector('dialog[open]')) return hidden;
-
-  // Native content must not cover the notebook toolbar, its scrollbar, or the chat column.
-  for (let parent = slot.parentElement; parent; parent = parent.parentElement) {
-    const style = getComputedStyle(parent);
-    const clipsX = clippingOverflow.test(style.overflowX), clipsY = clippingOverflow.test(style.overflowY);
-    if (!clipsX && !clipsY) continue;
-    const outer = parent.getBoundingClientRect();
-    const left = outer.left + parent.clientLeft, top = outer.top + parent.clientTop;
-    clip = intersect(clip, {
-      left: clipsX ? left : clip.left, right: clipsX ? left + parent.clientWidth : clip.right,
-      top: clipsY ? top : clip.top, bottom: clipsY ? top + parent.clientHeight : clip.bottom,
-    });
-    if (!hasArea(clip)) return hidden;
-  }
-  if (Array.from(document.querySelectorAll(coveringUI)).some(element => hasArea(intersect(clip, element.getBoundingClientRect())))) return hidden;
-  return {frame, viewport, clip: {x: clip.left, y: clip.top, width: clip.right - clip.left, height: clip.bottom - clip.top}};
-}
 
 // Share listeners across all web cards, including notebooks with many links.
 type Watch = (slot: HTMLElement, sync: () => void) => () => void;
@@ -143,7 +105,7 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     const bridge = native;
     const id = crypto.randomUUID();
     let active = true;
-    let lastVisible: Geometry | undefined;
+    let lastVisible: InlineGeometry | undefined;
     let lastUpdate = '';
     let rejected = false;
     let registered = false;
@@ -208,7 +170,7 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     if (canAnnotate || canQuote) window.addEventListener(noteEvent, onNote);
     const unwatch = watchSlot(element, () => {
       if (!active || rejected || !element.isConnected) return;
-      const geometry = readGeometry(element);
+      const geometry = readInlineGeometry(element);
       if (geometry.clip.width > 0) lastVisible = geometry;
       else if (!lastVisible) return; // Defer creating the native view until it can be read.
       else geometry.frame = lastVisible.frame;

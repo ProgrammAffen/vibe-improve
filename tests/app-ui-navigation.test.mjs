@@ -8,7 +8,7 @@ async function load(path) {
   return import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
 }
 const {installHashNavigation}=await load('apps/local-ui/src/hash-navigation.ts');
-const {registerLessonLeaveGuard,requestLessonLeave}=await load('apps/local-ui/src/lesson/leave-guard.ts');
+const {guardLessonBackspace,registerLessonLeaveGuard,requestLessonLeave}=await load('apps/local-ui/src/lesson/leave-guard.ts');
 const {formFieldForError}=await load('apps/local-ui/src/form-error.ts');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done});return {resolve,promise}};
@@ -97,6 +97,37 @@ test('trusted application navigation does not request a second confirmation, eve
     assert.equal(host.location.hash,'#/');
     assert.equal(checks,1);
   } finally {controller.dispose()}
+});
+
+test('Backspace on lesson controls cannot traverse history, but editing and explicit navigation still work',async()=>{
+  const {host,controller}=harness(async()=>true);
+  function key(target,options={}) {
+    const event=Object.assign(new Event('keydown',{cancelable:true}),{key:'Backspace',...options});
+    Object.defineProperty(event,'target',{value:target});
+    return host.dispatchEvent(event); // true means the browser can perform its default action
+  }
+  const button={matches:()=>false};
+  controller.navigate('map');
+  controller.navigate('lesson');
+  const dispose=guardLessonBackspace(host);
+  try {
+    if (key(button)) host.history.go(-1); // Default browser action after clicking a diagram.
+    await tick();
+    assert.equal(host.location.hash,'#/lesson');
+    assert.equal(key(host,{repeat:true}),false);
+    assert.equal(key(button,{shiftKey:true}),false);
+    assert.equal(key({isContentEditable:true}),true);
+    for (const tag of ['input','textarea']) {
+      assert.equal(key({matches:selector=>selector.split(', ').includes(tag+':read-write')}),true);
+    }
+    assert.equal(key(button,{isComposing:true}),true);
+    assert.equal(key(button,{keyCode:229}),true);
+    assert.equal(key(button,{key:'ArrowLeft',altKey:true}),true);
+    host.history.go(-1);
+    await tick();
+    assert.equal(host.location.hash,'#/map');
+  } finally {dispose();controller.dispose()}
+  assert.equal(key(button),true,'Leaving a lesson removes the keyboard guard.');
 });
 
 test('mounted lesson guard registration is replaced safely and save failure blocks departure',async()=>{

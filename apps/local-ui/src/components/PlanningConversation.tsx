@@ -10,7 +10,7 @@ import {PROVIDERS} from '../agents/domain';
 import {translate,type Language} from '../i18n';
 import GameButton from './GameButton';
 import {useFollowScroll} from './useFollowScroll';
-import {createImeGuard} from '../planning/input';
+import {createImeGuard,listenImeBeforeInput} from '../planning/input';
 import {hasDesktopResources} from '../resources/service';
 
 const ASSET=import.meta.env.BASE_URL+'assets/images/';
@@ -77,6 +77,7 @@ export function PlanningComposer({language,busy,disabled,onSend,onCancel,placeho
  const ownRef=useRef<HTMLTextAreaElement>(null),field=inputRef??ownRef,inserted=useRef(0),mirror=useRef<HTMLDivElement>(null),ime=useRef(createImeGuard()),submitting=useRef(false);
  function syncMirror(){const input=field.current,layer=mirror.current;if(!input||!layer)return;layer.style.width=input.clientWidth+'px';layer.style.transform=`translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`}
  useLayoutEffect(syncMirror,[text]);
+ useEffect(()=>{const input=field.current;if(!input)return;const remove=listenImeBeforeInput(input,ime.current);return()=>{remove();ime.current.reset()}},[field]);
  useEffect(()=>{const input=field.current;if(!input)return;const observer=new ResizeObserver(syncMirror);observer.observe(input);return ()=>observer.disconnect()},[]);
  const t=(zh:string,en:string)=>translate(language,zh,en);
  const unavailable=busy||disabled||sending||picking;

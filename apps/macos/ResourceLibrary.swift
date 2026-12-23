@@ -6,6 +6,7 @@ enum ResourceError: String, Error {
     case invalid = "RESOURCE_INVALID"
     case storage = "RESOURCE_STORAGE"
     case unavailable = "RESOURCE_UNAVAILABLE"
+    case missing = "RESOURCE_MISSING"
     case limit = "RESOURCE_LIMIT"
     case changed = "RESOURCE_SELECTION_CHANGED"
     case searchUnavailable = "RESOURCE_SEARCH_UNAVAILABLE"
@@ -67,6 +68,8 @@ struct LearningResource: Codable {
     var fromTutorialSearch: Bool?
     var removedLinkDigest: Data?
     var draftID: String?
+    // Verified local reader format, optional for older library entries.
+    var lessonMimeType: String?
 
     var isLink: Bool { format == "web" }
     var isMedia: Bool { format == "audio" || format == "video" }
@@ -86,6 +89,7 @@ struct LearningResource: Codable {
             "status": status.rawValue, "removed": removed, "lessonCount": lessons.count, "segmentCount": segments.count
         ]
         if let reason { result["reason"] = reason }
+        if let lessonMimeType { result["mimeType"] = lessonMimeType }
         if fromTutorialSearch == true { result["fromTutorialSearch"] = true }
         if let read { result["read"] = read }
         if let total { result["total"] = total }
@@ -144,6 +148,7 @@ final class ResourceLibrary {
         var overLimit = 0
         var invalidLines: [Int] = []
         var skipped = 0
+        var unsupportedFiles: [String] = []
         var scanLimited = false
         var selected: [ResourceSelection] = []
         mutating func select(_ ref: ResourceSelection) {
@@ -151,7 +156,7 @@ final class ResourceLibrary {
         }
         var json: [String: Any] {
             ["added": added, "duplicates": duplicates, "overLimit": overLimit, "invalidLines": invalidLines,
-             "skipped": skipped, "scanLimited": scanLimited,
+             "skipped": skipped, "scanLimited": scanLimited, "unsupportedFiles": unsupportedFiles,
              "selected": selected.map { ["id": $0.id, "version": $0.version] }]
         }
     }
@@ -312,6 +317,10 @@ final class ResourceLibrary {
                 !$0.removed && ($0.draftID == nil || $0.draftID == draftID) && $0.origin == item.origin && $0.stamp == item.stamp
             }
             if let matching = present.first(where: byteMatch) {
+                if scope != nil, let mime = item.lessonMimeType,
+                   let index = document.items.firstIndex(where: { $0.ref == matching.ref }) {
+                    document.items[index].lessonMimeType = mime
+                }
                 report.duplicates += 1
                 if scope != nil { report.select(matching.ref) }
                 continue
@@ -332,6 +341,7 @@ final class ResourceLibrary {
                 files -= 1
             }
             var admitted = existing.map { document.items[$0] } ?? item
+            if scope != nil, let mime = item.lessonMimeType { admitted.lessonMimeType = mime }
             if draft != nil {
                 if existing == nil {
                     admitted.planning = false
@@ -366,26 +376,93 @@ final class ResourceLibrary {
 
     func addExisting(_ project: String, ref: ResourceSelection, scope: ResourceScope) throws -> [String: Any] {
         try transaction(project, update: true) { document in
-            guard let item = document.items.first(where: { $0.ref == ref && !$0.removed && $0.draftID == nil })
+            guard var item = document.items.first(where: { $0.ref == ref && !$0.removed && $0.draftID == nil })
             else { throw ResourceError.unavailable }
             var report = ImportReport()
+            if !item.isLink {
+                // Legacy planning attachments may have no supported reader.
+                // Keep existing bindings; validate each explicit new insertion.
+                guard let file = try? ResourceExtractors.fileURL(item), let stamp = item.stamp else {
+                    report.skipped += 1
+                    return report.json
+                }
+                do {
+                    guard let type = try ResourceExtractors.lessonFileType(file, stamp: stamp) else {
+                        report.unsupportedFiles.append(item.name)
+                        return report.json
+                    }
+                    item.lessonMimeType = type.mimeType
+                } catch {
+                    report.skipped += 1
+                    return report.json
+                }
+            }
             _ = try admit([item], into: &document, scope: scope, report: &report)
             return report.json
         }
     }
 
-    private func local(_ url: URL, scope: ResourceScope?) -> LearningResource? {
+    /// Called only after LessonStore validates the request against the current
+    /// lesson. Capture a fresh version at the previously selected canonical
+    /// path, without reviving removed entries or parsing planning material.
+    func refreshLessonText(_ project: String, ref: ResourceSelection, scope: ResourceScope) throws -> [String: Any] {
+        try transaction(project, update: true) { document in
+            guard let old = document.items.first(where: { $0.ref == ref && !$0.removed && $0.draftID == nil })
+            else { throw ResourceError.unavailable }
+            let source: (url: URL, stamp: String, type: ResourceExtractors.LessonFileType)
+            do { source = try ResourceExtractors.currentPlainTextSource(old) }
+            catch ResourceError.unavailable {
+                if ResourceExtractors.isLocalSourceMissing(old) { throw ResourceError.missing }
+                throw ResourceError.unavailable
+            }
+            let item = LearningResource(id: Self.token(), version: Self.token(),
+                                        format: source.type.format,
+                                        name: String(source.url.lastPathComponent.prefix(230)),
+                                        origin: source.url.path, stamp: source.stamp,
+                                        planning: false, lessons: [scope], status: .attachment,
+                                        lessonMimeType: source.type.mimeType)
+            var report = ImportReport()
+            _ = try admit([item], into: &document, scope: scope, report: &report)
+            guard report.overLimit == 0 else { throw ResourceError.limit }
+            guard let selected = report.selected.first,
+                  let admitted = document.items.first(where: { $0.ref == selected && !$0.removed && $0.draftID == nil })
+            else { throw ResourceError.unavailable }
+            return admitted.display()
+        }
+    }
+
+    private func local(_ url: URL, scope: ResourceScope?, fileKind: String?, report: inout ImportReport) -> LearningResource? {
         let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
         guard let stamp = ResourceExtractors.stamp(resolved), !url.hasDirectoryPath,
-              (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
-        let format = ResourceExtractors.format(resolved.pathExtension)
+              (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { report.skipped += 1; return nil }
+        var format = ResourceExtractors.format(resolved.pathExtension)
+        var mime: String?
+        if scope != nil {
+            do {
+                guard let type = try ResourceExtractors.lessonFileType(resolved, stamp: stamp),
+                      fileKind != "image" && fileKind != "singleImage" || type.isImage,
+                      fileKind != "pdf" || type.format == "pdf",
+                      fileKind != "media" || type.format == "audio" || type.format == "video"
+                else {
+                    report.unsupportedFiles.append(String(resolved.lastPathComponent.prefix(230)))
+                    return nil
+                }
+                format = type.format
+                mime = type.mimeType
+            } catch { report.skipped += 1; return nil }
+        }
         return LearningResource(id: Self.token(), version: Self.token(), format: format,
                                 name: String(resolved.lastPathComponent.prefix(230)), origin: resolved.path, stamp: stamp,
                                 planning: scope == nil, lessons: scope.map { [$0] } ?? [],
-                                status: scope == nil ? .pending : .attachment)
+                                status: scope == nil ? .pending : .attachment, lessonMimeType: mime)
     }
 
-    func addFiles(_ project: String, urls: [URL], folder: Bool, scope: ResourceScope?, draftID: String? = nil) throws -> [String: Any] {
+    func addFiles(_ project: String, urls: [URL], folder: Bool, scope: ResourceScope?, draftID: String? = nil, fileKind: String? = nil) throws -> [String: Any] {
+        if let fileKind {
+            guard scope != nil, draftID == nil, !folder,
+                  ["image", "singleImage", "pdf", "media"].contains(fileKind),
+                  fileKind != "singleImage" || urls.count <= 1 else { throw ResourceError.invalid }
+        }
         var report = ImportReport(), candidates: [LearningResource] = []
         if folder, let selected = urls.first {
             let resolved = selected.standardizedFileURL.resolvingSymlinksInPath()
@@ -398,14 +475,14 @@ final class ResourceLibrary {
                 guard let url = entry as? URL, let values = try? url.resourceValues(forKeys: Set(keys)) else { report.skipped += 1; continue }
                 if values.isSymbolicLink == true { report.skipped += 1; continue }
                 guard values.isRegularFile == true else { continue }
-                guard url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(resolved.path == "/" ? "/" : resolved.path + "/"),
-                      let item = local(url, scope: scope) else { report.skipped += 1; continue }
-                candidates.append(item)
+                guard url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(resolved.path == "/" ? "/" : resolved.path + "/")
+                else { report.skipped += 1; continue }
+                if let item = local(url, scope: scope, fileKind: fileKind, report: &report) { candidates.append(item) }
             }
             candidates.sort { $0.origin.localizedStandardCompare($1.origin) == .orderedAscending }
         } else {
             for url in urls.prefix(4000) {
-                if let item = local(url, scope: scope) { candidates.append(item) } else { report.skipped += 1 }
+                if let item = local(url, scope: scope, fileKind: fileKind, report: &report) { candidates.append(item) }
             }
             report.scanLimited = urls.count > 4000
         }

@@ -52,7 +52,7 @@
 .route-editor :is(.route-editor-disclosures,.route-editor-proposal) summary::-webkit-details-marker{display:none}
 .route-editor :is(.route-editor-disclosures,.route-editor-proposal) summary>svg:last-child{width:1em;height:1em;flex:none;order:-1}
 .route-editor details[open]>summary>svg:last-child{transform:rotate(90deg)}
-.route-editor :is(.route-editor-disclosures,.route-editor-proposal) summary:is(:hover,:focus-visible){background:#8c7955;color:#fff8e8}
+.route-editor :is(.route-editor-disclosures,.route-editor-proposal) summary:is(:hover,:focus-visible){background:var(--button-warm-hover)}
 .route-editor .route-editor-disclosures>details>summary{width:100%;box-sizing:border-box;padding:.4em .9em;border-radius:5px}
 .route-editor .route-editor-disclosures>details>summary:is(:hover,:focus-visible){background:#b59b6b33;color:inherit}
 .route-editor-disclosure-body{padding:.65em 1em .3em;min-width:0;font-size:.9em}
@@ -113,7 +113,8 @@
 .route-editor-menu>button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 12px;font:inherit;color:inherit;background:transparent;border:0;border-radius:4px;text-align:left;white-space:nowrap;cursor:pointer;outline:none}
 .route-editor-menu>button>svg{width:20px;height:20px;flex:none}
 .route-editor-menu>button.is-danger{color:#973e2d}
-.route-editor-menu>button:not(:disabled):is(:hover,:focus-visible){background:#8c7955;color:#fff8e8}
+.route-editor-menu>button:not(:disabled):is(:hover,:focus-visible,.is-open){background:var(--button-warm-hover)}
+.route-editor-menu>button.is-danger:not(:disabled):is(:hover,:focus-visible){background:#f5d8c7;color:#80301e}
 .route-editor-menu>button:disabled{opacity:.4;cursor:default}
 @media(max-width:1100px){
  .route-editor{font-size:14px}
@@ -217,7 +218,6 @@
 
 .route-editor-menu>button>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .route-editor-menu>button>.route-editor-submenu-arrow{width:16px;height:16px;margin-inline-start:auto}
-.route-editor-menu>button.is-open{background:#8c7955;color:#fff8e8}
 .route-editor-submenu{z-index:1201}
 .route-outline-empty-lesson{justify-content:space-between;gap:8px;padding-inline:.5em .1em;color:#8a7350}
 .route-outline-empty-lesson>span{font-size:.9em}

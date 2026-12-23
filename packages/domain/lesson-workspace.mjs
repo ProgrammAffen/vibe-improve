@@ -41,24 +41,33 @@ const containers = new Set(['doc', 'paragraph', 'heading', 'bulletList', 'ordere
 const leaves = new Set(['hardBreak', 'horizontalRule', 'inlineMath', 'blockMath']);
 const markNames = new Set(['bold', 'italic', 'strike', 'code', 'underline', 'link']);
 const providers = new Set(['codex','claude-code','codebuddy','qoder','openclaw','hermes']);
-function editor(value, depth = 0, budget = {nodes: 0}) {
+function editor(value, depth = 0, budget = {nodes: 0}, insideCode = false) {
   if (depth > 32 || ++budget.nodes > 20_000) fail('LESSON_TOO_LARGE');
   keys(value, ['type'], ['attrs', 'content', 'marks', 'text']);
   if (!containers.has(value.type) && !leaves.has(value.type) && value.type !== 'text') fail();
   if (depth === 0 && value.type !== 'doc' || depth > 0 && value.type === 'doc') fail();
   if (value.type === 'text') {
-    string(value.text, 100_000, false);
+    string(value.text, 100_000, insideCode);
+    if (!value.text.length) fail();
     if (value.content !== undefined || value.attrs !== undefined) fail();
   } else if (value.text !== undefined) fail();
   if (value.content !== undefined) {
     if (!containers.has(value.type) || !Array.isArray(value.content)) fail();
-    for (const child of value.content) editor(child, depth + 1, budget);
+    for (const child of value.content) editor(child, depth + 1, budget, value.type === 'codeBlock');
   }
   if (value.attrs !== undefined) {
     if (value.type === 'heading') {keys(value.attrs, ['level']); if (![1, 2, 3, 4, 5, 6].includes(value.attrs.level)) fail();}
     else if (value.type === 'orderedList') {keys(value.attrs, [], ['start', 'type']); if (value.attrs.start != null) integer(value.attrs.start); if (value.attrs.type != null) string(value.attrs.type, 8);}
     else if (value.type === 'taskItem') {keys(value.attrs, ['checked']); boolean(value.attrs.checked);}
-    else if (value.type === 'codeBlock') {keys(value.attrs, [], ['language']); if (value.attrs.language != null) string(value.attrs.language, 64);}
+    else if (value.type === 'codeBlock') {
+      keys(value.attrs, [], ['language', 'title', 'view', 'wrap', 'collapsed']);
+      const {language, title, view, wrap, collapsed} = value.attrs;
+      if (language != null) string(language, 64);
+      if (title !== undefined) string(title, 120);
+      if (view !== undefined && !['code', 'preview', 'full'].includes(view)) fail();
+      if (wrap !== undefined) boolean(wrap);
+      if (collapsed !== undefined) boolean(collapsed);
+    }
     else if (value.type === 'inlineMath' || value.type === 'blockMath') {keys(value.attrs, ['latex']); string(value.attrs.latex, 10_000);}
     else if (!object(value.attrs) || Object.keys(value.attrs).length) fail();
   }

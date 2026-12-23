@@ -53,31 +53,35 @@ struct LessonPreviewResponse {
 /// Opaque, expiring capabilities. Neither paths nor arbitrary URLs enter the HTTP endpoint.
 final class LessonPreviewStore {
     static let maximumRangeBytes = 8 * 1024 * 1024
-    private struct Grant { let identity: LessonIdentity; let ref: ResourceSelection; let expires: Date }
+    private struct Grant { let identity: LessonIdentity; let ref: ResourceSelection; let mimeType: String; let expires: Date }
     private var grants: [String: Grant] = [:]
     private let lock = NSLock()
     private let store: LessonStore
     init(store: LessonStore) { self.store = store }
-    private func mime(_ extensionName: String) -> String? {
-        ["pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
-         "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "flac": "audio/flac", "ogg": "audio/ogg",
-         "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "webm": "video/webm",
-         "txt": "text/plain; charset=utf-8", "md": "text/markdown; charset=utf-8", "markdown": "text/markdown; charset=utf-8",
-         "csv": "text/plain; charset=utf-8", "tsv": "text/plain; charset=utf-8", "srt": "text/plain; charset=utf-8", "vtt": "text/vtt; charset=utf-8"][extensionName.lowercased()]
-    }
     func issue(_ identity: LessonIdentity, ref: ResourceSelection) throws -> [String: Any] {
-        let item = try store.previewResource(identity, ref)
+        let item: LearningResource
+        do { item = try store.previewResource(identity, ref) }
+        catch ResourceError.unavailable { throw LessonError.resource }
         if item.isLink {
             guard let url = PublicResourceWeb.address(item.origin) else { throw LessonError.preview }
             return ["url": url.absoluteString, "mimeType": "text/uri-list", "name": item.name]
         }
-        let file = try ResourceExtractors.fileURL(item)
-        guard let type = mime(file.pathExtension) else { throw LessonError.preview }
+        let file: URL
+        do { file = try ResourceExtractors.fileURL(item) }
+        catch ResourceError.unavailable {
+            if ResourceExtractors.isLocalSourceMissing(item) { throw LessonError.resourceMissing }
+            if let current = try? ResourceExtractors.currentPlainTextSource(item),
+               current.stamp != item.stamp {
+                throw LessonError.resourceChanged
+            }
+            throw LessonError.resource
+        }
+        guard let type = try ResourceExtractors.lessonPreviewMime(item, url: file) else { throw LessonError.resourceUnsupported }
         let token = UUID().uuidString.lowercased() + UUID().uuidString.lowercased()
         lock.lock(); defer { lock.unlock() }
         grants = grants.filter { $0.value.expires > Date() }
         guard grants.count < 2048 else { throw LessonError.preview }
-        grants[token] = Grant(identity: identity, ref: ref, expires: Date().addingTimeInterval(3600))
+        grants[token] = Grant(identity: identity, ref: ref, mimeType: type, expires: Date().addingTimeInterval(3600))
         return ["url": "/vibe-improve/lesson-preview/" + token, "mimeType": type, "name": item.name]
     }
     func response(_ token: String, range: String?, head: Bool) throws -> LessonPreviewResponse {
@@ -85,17 +89,25 @@ final class LessonPreviewStore {
         lock.lock(); let grant = grants[token]; lock.unlock()
         guard let grant, grant.expires > Date() else { throw LessonError.preview }
         let item = try store.previewResource(grant.identity, grant.ref)
-        let file = try ResourceExtractors.fileURL(item)
-        guard let type = mime(file.pathExtension) else { throw LessonError.preview }
+        let file: URL
+        do { file = try ResourceExtractors.fileURL(item) }
+        catch ResourceError.unavailable {
+            if ResourceExtractors.isLocalSourceMissing(item) { throw LessonError.resourceMissing }
+            throw ResourceError.unavailable
+        }
+        let type = grant.mimeType
         let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else { throw LessonError.preview }
+        guard descriptor >= 0 else {
+            if ResourceExtractors.isLocalSourceMissing(item) { throw LessonError.resourceMissing }
+            throw LessonError.preview
+        }
         defer { close(descriptor) }
         var metadata = stat()
         guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG, metadata.st_size >= 0,
               item.stamp == "\(metadata.st_dev):\(metadata.st_ino):\(metadata.st_size):\(metadata.st_mtimespec.tv_sec):\(metadata.st_mtimespec.tv_nsec)" else { throw LessonError.preview }
         let size = Int(metadata.st_size)
         var first = 0, end = size, code = "200 OK"
-        var headers = ["Content-Type": type, "Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-origin", "Content-Security-Policy": "default-src 'none'; sandbox"]
+        var headers = ["Content-Type": type, "Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"]
         if let range {
             let values = range.hasPrefix("bytes=") && !range.contains(",") ? range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false) : []
             guard values.count == 2 else { return LessonPreviewResponse(code: "416 Range Not Satisfiable", headers: ["Content-Range": "bytes */\(size)"], data: Data()) }

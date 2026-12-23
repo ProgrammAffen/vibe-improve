@@ -45,7 +45,8 @@
 }
 .game-toggle.is-on .game-toggle-knob {inset-inline-start: calc(100% - var(--toggle-height) + 5px)}
 .game-toggle:not(:disabled):is(:hover,:focus-visible) {transform: scale(1.025)}
-.game-toggle:not(:disabled):is(:hover,:focus-visible) .game-toggle-track {filter: brightness(.86)}
+.game-toggle:not(:disabled):hover .game-toggle-track {filter: var(--button-light-hover)}
+.game-toggle:not(:disabled):is(:focus-visible,:active) .game-toggle-track {filter: brightness(.86)}
 .game-toggle:not(:disabled):active {transform: scale(.985)}
 .game-toggle:disabled {opacity: .48; cursor: default; filter: grayscale(.7)}
 @media (prefers-reduced-motion:reduce) {

@@ -192,6 +192,7 @@ export function LessonBackpack({projectId, scope, chapterId, language, provided,
         setChoosing(true);
         try {
           const report = await resourceService.attachLesson(projectId, item, scope);
+          if (report.unsupportedFiles?.length) throw new Error('RESOURCE_UNSUPPORTED_FILE');
           if (report.overLimit) throw new Error('RESOURCE_LIMIT');
           if (!report.added && !report.duplicates) throw new Error('RESOURCE_UNAVAILABLE');
           await list.refresh();

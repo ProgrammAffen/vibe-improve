@@ -1,6 +1,6 @@
 import {WIDTH, createMapPageVariant, placeRouteMarkers, routeMarkerGap, type MapNode, type MapFinish, type MapPage, type Point, type TrailSegment} from '../../../../packages/map-layout/index.mjs';
-import {mapArtworkBoxes as artworkBoxes,mapCornerExclusions} from './map-scene-frame';
-import {roundMapCorners} from './adventure-map-corners';
+import {mapArtworkBoxes as artworkBoxes,mapCornerExclusions,MAP_CORNER_WIDTH,MAP_CORNER_HEIGHT} from './map-scene-frame';
+import {fitMapWings,roundMapCorners} from './adventure-map-corners';
 
 export type MapViewport = {width: number; height: number; top: number; bottom: number};
 type Extent = {at: number; before: number; after: number};
@@ -133,25 +133,70 @@ function fitMapPage(page: MapPage, viewport: MapViewport, artworkScale: number,e
   return {page:{...page,nodes,paths,finish,finishPaths,spacing:routeMarkerGap(nodes,paths,page.themeId)},height};
 }
 
-function fitCornerPage(page:MapPage,viewport:MapViewport):{page:MapPage;height:number}|null{
-  let fitted=fitMapPage(page,viewport,1);
+function fitWings(page:MapPage,height:number,guard:number){
+  const left:Extent[]=[],right:Extent[]=[];
+  for(const marker of [...page.nodes,...(page.finish?[page.finish]:[])]){
+    for(const box of artworkBoxes(marker,page.themeId)){
+      if(box.left>WIDTH*MAP_CORNER_WIDTH+guard&&box.right<WIDTH*(1-MAP_CORNER_WIDTH)-guard)continue;
+      (marker.x<WIDTH/2?left:right).push({at:marker.y,before:marker.y-box.top,after:box.bottom-marker.y});
+    }
+  }
+  const inset=height*MAP_CORNER_HEIGHT+guard;
+  const fit=(extents:Extent[])=>extents.length?fitAxis(extents,inset,height-inset,false):{scale:1,offset:0};
+  return fitMapWings(page,fit(left),fit(right),WIDTH*(MAP_CORNER_WIDTH+.07));
+}
+
+type Projection = ReturnType<typeof fitMapPage>;
+
+function* cornerCandidates(base:Projection, viewport:MapViewport) {
+  // Redistributing equal gaps may pull a different marker into a bend.
+  // Correct against its real bounds before giving up the full width.
+  let candidate=base;
+  for(const guard of [6,14,26]){
+    if(!cornersBlocked(candidate.page,base.height))break;
+    candidate=fitMapPage(fitWings(candidate.page,base.height,guard),viewport,1,false);
+    yield candidate;
+  }
+  if(candidate===base)yield base;
+  for(const amount of [.35,.4,.45,.5,.55,.6,.65,.7,.75]){
+    yield fitMapPage(roundMapCorners(base.page,base.height,amount),viewport,1,false);
+  }
+}
+
+function fitCornerPage(page:MapPage,viewport:MapViewport):Projection|null{
+  const pixelScale=viewport.width/WIDTH;
+  const top=Math.max(viewport.height*.1,viewport.top)/pixelScale;
+  const bottom=Math.min(viewport.height*.9,viewport.height-viewport.bottom)/pixelScale;
+  const onlyPaws=page.nodes.every(node=>node.kind==='lesson');
   for(const scale of [1,.94,.88,.82,.76,.7,.64,.58]){
-    const base=scale===1?fitted:fitMapPage(page,viewport,scale);
-    for(const amount of [.35,.4,.45,.5,.55,.6,.65,.7,.75]){
-      const rounded=roundMapCorners(base.page,base.height,amount);
-      const candidate=fitMapPage(rounded,viewport,1,false);
-      fitted=candidate;
+    const base=fitMapPage(page,viewport,scale);
+    let fallback:Projection|null=null;
+    for(const candidate of cornerCandidates(base,viewport)){
       const learning={...candidate.page,finish:null,finishPaths:[]};
       if(cornersBlocked(learning,candidate.height)||artworkOverlaps(learning))continue;
       const placed=placeFinish(candidate.page,viewport,candidate.height);
-      if(placed)return {...candidate,page:placed};
+      if(!placed)continue;
+      const boxes=learning.nodes.flatMap(node=>artworkBoxes(node,page.themeId));
+      const upper=Math.min(...boxes.map(b=>b.top)),lower=Math.max(...boxes.map(b=>b.bottom));
+      // A badge sits above the paw. It counts toward clearance but should
+      // not decide which half of the route the entrance and exit occupy.
+      const bodyTop=Math.min(...learning.nodes.map(node=>artworkBoxes(node,page.themeId)[0].top));
+      const mid=(bodyTop+lower)/2,first=learning.nodes[0],last=learning.nodes.at(-1)!;
+      const projection={...candidate,page:placed};
+      fallback??=projection;
+      if((first.y<mid)===(last.y<mid)||(first.y<last.y)!==(page.nodes[0].y<page.nodes.at(-1)!.y))continue;
+      if(Math.abs(first.y-last.y)<(bottom-top)*.18)continue;
+      if(onlyPaws&&upper-top>(bottom-top)*.08)continue;
+      if(learning.nodes.length>=8&&lower-upper<(bottom-top)*.82)continue;
+      return projection;
     }
+    if(fallback)return fallback;
   }
   return null;
 }
 
-export function projectMapPage(page:MapPage,viewport:MapViewport,_reference?:MapPage):{page:MapPage;height:number}{
-  let best:ReturnType<typeof fitCornerPage>=null,bestWidth=0;
+export function projectMapPage(page:MapPage,viewport:MapViewport,_reference?:MapPage):Projection{
+  let best:Projection|null=null,bestWidth=0;
   for(const variant of [0,1,2]){
     const source=variant?createMapPageVariant(page,variant):page;
     if(!source)continue;
@@ -160,10 +205,7 @@ export function projectMapPage(page:MapPage,viewport:MapViewport,_reference?:Map
     const boxes=projected.page.nodes.flatMap(node=>artworkBoxes(node,page.themeId));
     const width=(Math.max(...boxes.map(box=>box.right))-Math.min(...boxes.map(box=>box.left)))/(WIDTH*.8);
     if(!best||width>bestWidth){best=projected;bestWidth=width;}
-    // Sparse pages favor a short forward walk. Full pages should still use the
-    // broad middle after the corners are removed; try another seeded guide only
-    // when the first valid projection has collapsed into a narrow strip.
-    if(page.compact||page.nodes.length<8||bestWidth>=.7)return best;
+    if(page.compact||page.nodes.length<6||bestWidth>=.9)return best;
   }
   if(best)return best;
   throw new Error('Could not place route markers outside the decorated corners');

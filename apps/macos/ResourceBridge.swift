@@ -56,7 +56,7 @@ final class ResourceBridge {
             let chat = action == "resources.chooseChatFiles"
             let fileKind = value["fileKind"] as? String
             let typedLessonFiles = action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "scope", "fileKind"]
-                && fileKind.map { ["pdf", "image", "media"].contains($0) } == true
+                && fileKind.map { ["pdf", "image", "singleImage", "media"].contains($0) } == true
             let retained: [String]
             if chat {
                 guard Set(value.keys) == ["projectId", "retaining"], let ids = value["retaining"] as? [String],
@@ -76,20 +76,18 @@ final class ResourceBridge {
             panel.canChooseFiles = !folder
             panel.canChooseDirectories = folder
             panel.canCreateDirectories = false
-            panel.allowsMultipleSelection = !folder && !captions
+            panel.allowsMultipleSelection = !folder && !captions && fileKind != "singleImage"
             panel.resolvesAliases = false
             if captions {
                 panel.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
                 panel.allowsOtherFileTypes = false
             }
             if typedLessonFiles {
-                switch fileKind {
-                case "pdf": panel.allowedContentTypes = [.pdf]
-                case "image": panel.allowedContentTypes = ["png", "jpg", "jpeg", "gif", "webp"].compactMap { UTType(filenameExtension: $0) }
-                case "media": panel.allowedContentTypes = [.audio, .movie]
-                default: break
+                // Validate the selected originals by content, not just the
+                // extension filter; invalid selections receive a named report.
+                if fileKind == "image" || fileKind == "singleImage" {
+                    panel.message = english ? "Choose image files. Unsupported formats will be reported." : "选择图片文件。不支持的格式将在导入时提示。"
                 }
-                panel.allowsOtherFileTypes = false
             }
             if chat {
                 panel.message = english ? "Choose images, PDF, DOCX, or text files."
@@ -118,7 +116,7 @@ final class ResourceBridge {
                         return NSNull()
                     }
                     return try library.addFiles(project, urls: urls, folder: folder, scope: scope(value["scope"], project: project),
-                                                draftID: value["draftId"].map { try draftID($0) })
+                                                draftID: value["draftId"].map { try draftID($0) }, fileKind: typedLessonFiles ? fileKind : nil)
                 }
             }
         case "resources.openTranscript":
@@ -148,7 +146,11 @@ final class ResourceBridge {
                         } else {
                             opened = self.previews.open(item, location: location)
                         }
-                        reply(opened ? NSNull() : nil, opened ? nil : ResourceError.unavailable.rawValue)
+                        if opened { reply(NSNull(), nil) }
+                        else {
+                            let error: ResourceError = ResourceExtractors.isLocalSourceMissing(item) ? .missing : .unavailable
+                            reply(nil, error.rawValue)
+                        }
                     }
                 } catch { DispatchQueue.main.async { reply(nil, ResourceError.unavailable.rawValue) } }
             }

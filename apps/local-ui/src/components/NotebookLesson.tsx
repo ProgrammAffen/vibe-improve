@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import {
   ArrowDown,
@@ -15,6 +15,7 @@ import {
   Ellipsis,
   File,
   Film,
+  FolderOpen,
   Headphones,
   House,
   Image as ImageIcon,
@@ -51,7 +52,7 @@ import type {
 import { translate, type Language } from "../i18n";
 import { PROVIDERS, type ProviderId } from "../agents/domain";
 import { planningService } from "../planning/service";
-import { createImeGuard } from "../planning/input";
+import { createImeGuard, listenImeBeforeInput } from "../planning/input";
 import {
   resourceKey,
   resourceMessage,
@@ -70,14 +71,17 @@ import {
   selectedEditorText,
   ContinuousLessonEditor,
   lessonBlocksMarkdown,
+  removeEmptyCanvasText,
   type ContinuousLessonEditorHandle,
   type LessonCanvasInsertion,
 } from "../lesson-editor";
 import LessonResource, {LessonGallery} from "../lesson/LessonResource";
+import {isLessonImageResource} from "../lesson/lesson-text-preview";
 import LessonQuiz from "../lesson/LessonQuiz";
 import LessonWebPage from "../lesson/LessonWebPage";
 import { useLessonWorkspace } from "../lesson/useLessonWorkspace";
-import {lessonQuestionReferences, selectedLessonMaterials} from '../lesson/workbench-materials';
+import { lessonService } from "../lesson/service";
+import {lessonBlockRemovalIds, lessonQuestionReferences, refreshLessonBlockResource, rememberInitialMaterialSources, removeLessonBlocks, selectedLessonMaterials, type LessonMaterialBaseline} from '../lesson/workbench-materials';
 import { webNoteRecord, type WebAnnotations, type WebNote, type WebNoteAction } from "../lesson/web-notes";
 import {
   lessonAgent,
@@ -97,14 +101,13 @@ import Modal from "./Modal";
 import LegacyLessonContent from "./LegacyLessonContent";
 import ResourceDialog, {reportMessage, resourceFormatLabels} from "./ResourceDialog";
 import { ResourcePicker, attachmentsFrom } from "./ResourceAttachments";
-import PlanningModelControls, {
-  PlanningAgentControl,
-} from "./PlanningModelControls";
+import LessonAgentSettings, {type SettingsAnchor} from "./LessonAgentSettings";
 import "./lesson-page.css";
 import "./lesson-desk.css";
 import {useFollowScroll} from "./useFollowScroll";
-import {registerLessonLeaveGuard} from "../lesson/leave-guard";
+import {guardLessonBackspace, registerLessonLeaveGuard} from "../lesson/leave-guard";
 import "./notebook-behavior.css";
+import "./lesson-scrollbars.css";
 
 type Props = {
   chapter: RouteChapter;
@@ -249,11 +252,12 @@ export default function NotebookLesson({
   const [quizOpen, setQuizOpen] = useState(false);
   const [quizWorking, setQuizWorking] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [refreshedResources,setRefreshedResources]=useState<ResourceItem[]>([]);
   const importPending = useRef(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [links, setLinks] = useState('');
   const [linkError, setLinkError] = useState('');
-  const [goalsOpen,setGoalsOpen]=useState(true);
+  const [goalsOpen,setGoalsOpen]=useState(false);
   const canvas = useRef<ContinuousLessonEditorHandle>(null);
   const insertion = useRef<LessonCanvasInsertion | null>(null);
   const readingScroll = useRef<HTMLDivElement>(null);
@@ -263,8 +267,21 @@ export default function NotebookLesson({
       model: null,
       effort: null,
     });
-  const [settingsOpen, setSettingsOpen] = useState(false),
-    [providerBusy, setProviderBusy] = useState(false);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [settingsAnchor, setSettingsAnchor] = useState<SettingsAnchor | null>(null);
+  const closeSettings = useCallback(() => setSettingsAnchor(null), []);
+  const settingsId = tabId + "-agent-settings";
+  function settingsTrigger(origin: SettingsAnchor["origin"]) {
+    const expanded = settingsAnchor?.origin === origin;
+    return {
+      "aria-expanded": expanded,
+      "aria-controls": expanded ? settingsId : undefined,
+      "aria-haspopup": "dialog" as const,
+      onClick: (event: React.MouseEvent<HTMLButtonElement>) =>
+        setSettingsAnchor(expanded ? null : {origin, button: event.currentTarget}),
+    };
+  }
+  useEffect(closeSettings, [chatTab, chatHidden, quizOpen, closeSettings]);
   const [notice, setNotice] = useState(""),
     [chatError, setChatError] = useState("");
   const [working, setWorking] = useState(false),
@@ -279,7 +296,7 @@ export default function NotebookLesson({
   const [leave, setLeave] = useState<{reason:"leave"|"finish";failedSave:boolean} | null>(null);
   const exitPending=useRef<{promise:Promise<boolean>;resolve:(answer:boolean)=>void}|null>(null);
   const leaveOperation=useRef<Promise<boolean>|null>(null);
-  const [remove, setRemove] = useState<LessonBlock | null>(null);
+  const [removeId, setRemoveId] = useState<string | null>(null);
   const [history, setHistory] = useState<LessonBlock[][]>([]);
   const [chatWidth, setChatWidth] = useState<number | undefined>(undefined);
   const [chatHeight, setChatHeight] = useState(44);
@@ -305,6 +322,7 @@ export default function NotebookLesson({
   const alive = useRef(true),
     initialized = useRef(false),
     knownSources = useRef(new Set<string>());
+  const materialBaseline=useRef<LessonMaterialBaseline>({existing:false,scoped:false,inherited:false});
   const finishingRequest = useRef<LessonIdentity | null>(null),
     finishIdentity = useRef(identity);
   finishIdentity.current = identity;
@@ -315,10 +333,20 @@ export default function NotebookLesson({
   const activeRecord = activeBlock?.records.find(
     (record) => record.id === selection?.recordId,
   );
+  const setQuestionInput=useCallback((field:HTMLTextAreaElement|null)=>{
+    input.current=field;
+    if(!field)return;
+    const remove=listenImeBeforeInput(field,ime.current);
+    return ()=>{remove();ime.current.reset();if(input.current===field)input.current=null;};
+  },[]);
   const focusedBlock = current?.blocks.find(block => block.id === focusBlockId);
   const focusedNote = current?.blocks.find(block => block.id === noteFocus?.blockId)?.records.find(record => record.id === noteFocus?.recordId);
   const sideNote = !!(focusedBlock && focusedNote && noteFocus && !noteFullScreen);
   const records = current?.blocks.flatMap(block => block.records.map(record => ({block, record}))) ?? [];
+  const removalIds=removeId && current ? lessonBlockRemovalIds(current.blocks,removeId) : new Set<string>();
+  const removalHasRecords=records.some(({block})=>removalIds.has(block.id));
+  const removalHasDrafts=Object.values(drafts).some(draft=>
+    [draft.selection?.blockId,draft.noteFocus?.blockId,draft.quote?.blockId,...draft.attachments].some(id=>id&&removalIds.has(id)));
   const inherited = attachmentsFrom(
     bindings?.links.filter(
       (link) =>
@@ -328,7 +356,7 @@ export default function NotebookLesson({
     bindings?.items ?? [],
   );
   const resourceMap = new Map(
-    [...inherited.map((value) => value.item), ...list.items].map((item) => [
+    [...refreshedResources, ...inherited.map((value) => value.item), ...list.items].map((item) => [
       resourceKey(item),
       item,
     ]),
@@ -355,25 +383,31 @@ export default function NotebookLesson({
     };
   }, [projectId]);
   useEffect(() => {
-    if (!current || initialized.current) return;
-    initialized.current = true;
-    const available = [...resourceMap.values()];
-    available.forEach((item) => knownSources.current.add(resourceKey(item)));
-    if (current.revision === 0 && !current.blocks.length)
-      store.update((value) => ({
-        ...value,
-        blocks: [
-          ...available.map(resourceBlock),
-          {
-            id: uid(),
-            kind: "text",
-            collapsed: false,
-            content: blank(),
-            records: [],
-          },
-        ],
-      }));
-  }, [current, list.loaded, bindings]);
+    if (!current) return;
+    if (!initialized.current) {
+      initialized.current = true;
+      const available = [...resourceMap.values()];
+      available.forEach((item) => knownSources.current.add(resourceKey(item)));
+      current.blocks.forEach(block=>{if(block.resource)knownSources.current.add(resourceKey(block.resource));});
+      const fresh = current.revision === 0 && !current.blocks.length;
+      materialBaseline.current.existing = !fresh;
+      if (fresh) store.update((value) => ({
+          ...value,
+          blocks: [
+            ...available.map(resourceBlock),
+            {
+              id: uid(),
+              kind: "text",
+              collapsed: false,
+              content: blank(),
+              records: [],
+            },
+          ],
+        }));
+    }
+    rememberInitialMaterialSources(materialBaseline.current,knownSources.current,
+      list.loaded&&!list.error?list.items:undefined,bindings?inherited.map(value=>value.item):undefined);
+  }, [current, list.items, list.loaded, list.error, bindings]);
   useEffect(() => {
     if (!initialized.current || !current || importPending.current) return;
     const additions = [...resourceMap.values()].filter(
@@ -411,6 +445,7 @@ export default function NotebookLesson({
   const leaveGuard=useRef(requestLeave);
   leaveGuard.current=requestLeave;
   useEffect(()=>registerLessonLeaveGuard(()=>leaveGuard.current()),[identity]);
+  useEffect(()=>guardLessonBackspace(window),[]);
 
   function resourceBlock(item: ResourceItem): LessonBlock {
     return {
@@ -461,11 +496,25 @@ export default function NotebookLesson({
     }));
   }
   function remember() {
-    if (store.current.current)
+    if (store.current.current) {
+      const snapshot = structuredClone(store.current.current.blocks);
       setHistory((previous) => [
         ...previous.slice(-19),
-        structuredClone(store.current.current!.blocks),
+        snapshot,
       ]);
+    }
+  }
+  function removeBlankTextBlock(id: string) {
+    const value = store.current.current;
+    if (!value || blocked || job.current?.blockId === id) return false;
+    // Unsent drafts also own their quoted source; do not orphan a draft when
+    // its original text has since been cleared.
+    const protectedIds = new Set(Object.values(drafts).flatMap(draft => [draft.quote?.blockId, draft.selection?.blockId, draft.noteFocus?.blockId, ...draft.attachments].filter((item): item is string => !!item)));
+    const next = removeEmptyCanvasText(value.blocks, id, protectedIds);
+    if (next === value.blocks) return false;
+    remember();
+    store.update(current => ({...current, blocks: next}));
+    return true;
   }
   function move(id: string, index: number) {
     remember();
@@ -585,7 +634,8 @@ export default function NotebookLesson({
       setPlan(await planningService.provider(plan, provider));
       setOptions({ model: null, effort: null });
     } catch (cause) {
-      setChatError(lessonAgentMessage(cause, language));
+      // A provider change can be requested on either the Chat or Notes tab.
+      setNotice(lessonAgentMessage(cause, language));
     } finally {
       setProviderBusy(false);
     }
@@ -833,34 +883,36 @@ export default function NotebookLesson({
     }
   }
   function removeBlock() {
-    if (!remove) return;
+    const workspace=store.current.current;
+    if (!removeId||!workspace||blocked||working||job.current||quizWorking)return;
+    const ids=lessonBlockRemovalIds(workspace.blocks,removeId);
+    if(!ids.size){setRemoveId(null);return;}
+    // A removed card is still available for explicit insertion from the library.
+    // A delayed list refresh must not automatically restore its placement.
+    workspace.blocks.forEach(block=>{if(ids.has(block.id)&&block.resource)knownSources.current.add(resourceKey(block.resource));});
     remember();
-    store.update((value) => ({
-      ...value,
-      blocks:
-        remove.records.length ||
-        remove.kind === "resource" ||
-        remove.kind === "link"
-          ? value.blocks.map((block) =>
-              block.id === remove.id ? { ...block, collapsed: true } : block,
-            )
-          : value.blocks
-              .filter((block) => block.id !== remove.id)
-              .map((block) => ({
-                ...block,
-                records: block.records.map((record) => ({
-                  ...record,
-                  ...(record.references
-                    ? {
-                        references: record.references.filter(
-                          (reference) => reference.blockId !== remove.id,
-                        ),
-                      }
-                    : {}),
-                })),
-              })),
-    }));
-    setRemove(null);
+    store.update(value=>({...value,blocks:removeLessonBlocks(value.blocks,ids)}));
+    if(selection&&ids.has(selection.blockId))setSelection(null);
+    if(noteFocus&&ids.has(noteFocus.blockId)){setNoteFocus(null);setNoteFullScreen(false);}
+    if(focusBlockId&&ids.has(focusBlockId))setFocusBlockId(null);
+    if(ids.has(editorBlock)){setEditorBlock("");setActiveEditor(null);}
+    if(proposal&&ids.has(proposal.blockId))setProposal(null);
+    setDrafts(previous=>{
+      const next:typeof previous={};
+      for(const [key,draft] of Object.entries(previous)){
+        const owner=draft.selection?.blockId??draft.noteFocus?.blockId;
+        if(owner&&ids.has(owner))continue;
+        const remaining={...draft,
+          noteFocus:draft.noteFocus&&ids.has(draft.noteFocus.blockId)?null:draft.noteFocus,
+          quote:draft.quote&&ids.has(draft.quote.blockId)?null:draft.quote,
+          attachments:draft.attachments.filter(id=>!ids.has(id))};
+        if(hasDraft(remaining))next[key]=remaining;
+      }
+      return next;
+    });
+    setChatError("");
+    setRemoveId(null);
+    void store.flush();
   }
   const saveText =
     store.status === "loading" ? t('正在打开…','Opening…') : store.status === "saving"
@@ -874,11 +926,10 @@ export default function NotebookLesson({
     if (editor) {setActiveEditor(editor);setEditorBlock(blockId);}
     else if (editorBlock===blockId) setActiveEditor(null);
   };
-  function isImage(item: ResourceItem) { return /\.(png|jpe?g|webp|gif)$/i.test(item.name); }
   function materialType(block:LessonBlock, item?:ResourceItem, galleryCount=0) {
     if (galleryCount>1) return {Icon:Images,label:t(`${galleryCount} 张图片`,`${galleryCount} images`)};
     if (block.kind==='link'||item?.format==='web') return {Icon:Link2,label:t('网页链接','Web page')};
-    if (item&&isImage(item)) return {Icon:ImageIcon,label:t('图片','Image')};
+    if (item&&isLessonImageResource(item)) return {Icon:ImageIcon,label:t('图片','Image')};
     const icons={pdf:FileText,document:FileText,captions:FileText,audio:Headphones,video:Film,web:Link2,file:File};
     return item ? {Icon:icons[item.format],label:t(...resourceFormatLabels[item.format])} : {Icon:block.kind==='math'?FileText:Paperclip,label:t('资料','Material')};
   }
@@ -898,19 +949,47 @@ export default function NotebookLesson({
           continue;
         }
         const block=resourceBlock(item);
-        if(group&&isImage(item))block.galleryId=group;
+        if(group&&isLessonImageResource(item))block.galleryId=group;
         ids.push(block.id);fresh.push(block);
       }
       return {...value,blocks:insert?insert(blocks,fresh):[...blocks,...fresh]};
     });
     return ids;
   }
+  async function updateResourceSource(blockId:string, item:ResourceItem) {
+    if(importPending.current||blocked||working||job.current||quizWorking)throw Error('LESSON_RESOURCE_UNAVAILABLE');
+    const originalKey=resourceKey(item);
+    const samePlacement=()=>store.current.current?.blocks.some(block=>block.id===blockId&&block.resource&&resourceKey(block.resource)===originalKey);
+    if(!samePlacement())throw Error('LESSON_RESOURCE_UNAVAILABLE');
+    importPending.current=true;setImporting(true);
+    try {
+      // Persist the original placement first; the native host authorizes the
+      // saved lesson and finds the current original without taking a UI path.
+      if(!await store.flush())throw Error('LESSON_SAVE_FAILED');
+      if(!alive.current||finishIdentity.current!==identity||!samePlacement())throw Error('LESSON_RESOURCE_UNAVAILABLE');
+      const updated=await lessonService.refreshResource(identity,item);
+      if(!alive.current||finishIdentity.current!==identity||!samePlacement())throw Error('LESSON_RESOURCE_UNAVAILABLE');
+      const updatedKey=resourceKey(updated);
+      knownSources.current.add(updatedKey);
+      // Keep the previous item available for undo and other existing blocks;
+      // refreshing the scoped resource list must not append a duplicate card.
+      setRefreshedResources(previous=>[...previous.filter(value=>![originalKey,updatedKey].includes(resourceKey(value))),item,updated]);
+      if(updatedKey!==originalKey){
+        remember();
+        const version=store.update(value=>({...value,blocks:refreshLessonBlockResource(value.blocks,blockId,item,updated)}));
+        if(version===undefined||!await store.flushUpdate(version)){
+          setNotice(t("原件已更新，但文档尚未保存，请重试保存。","Source updated, but the document has not been saved. Retry saving."));
+        }
+      }
+      await list.refresh().catch(()=>{});
+    } finally {importPending.current=false;setImporting(false);}
+  }
   async function refreshSelection(report:ResourceImport, before:Set<string>) {
     const available=await list.refresh();
     return selectedLessonMaterials(report,available,before);
   }
   function resourceFeedback(report:ResourceImport) {
-    if(report.overLimit||report.skipped||report.invalidLines?.length||report.scanLimited||report.duplicates)
+    if(report.overLimit||report.skipped||report.invalidLines?.length||report.scanLimited||report.duplicates||report.unsupportedFiles?.length)
       setNotice(reportMessage(report,language,true));
   }
   async function chooseMaterials(kind?:LessonFileKind, question=false) {
@@ -954,12 +1033,21 @@ export default function NotebookLesson({
     finally{importPending.current=false;setImporting(false);}
   }
   function beginInsert(kind: string) {
-    if(kind==='library'||kind==='web'||kind==='manage') {
+    if(blocked)return;
+    if(kind==='formula'){canvas.current?.openFormula();return;}
+    if(kind==='code'){canvas.current?.insertCodeBlock();return;}
+    if(!list.enabled)return;
+    if(kind==='web'){
       insertion.current=canvas.current?.captureInsertion()??null;
-      if(kind==='library')setPickerOpen(true);
-      else if(kind==='web'){setLinks('');setLinkError('');setLinkOpen(true);}
-      else setResourcesOpen(true);
-    } else void chooseMaterials(kind==='gallery'?'image':kind==='pdf'?'pdf':kind==='media'?'media':undefined);
+      setLinks('');setLinkError('');setLinkOpen(true);
+    }else if(kind==='image')void chooseMaterials('singleImage');
+    else if(kind==='gallery')void chooseMaterials('image');
+    else if(kind==='file')void chooseMaterials();
+  }
+  function manageMaterials() {
+    if(blocked||!list.enabled)return;
+    insertion.current=canvas.current?.captureInsertion()??null;
+    setResourcesOpen(true);
   }
   async function exportMarkdown() {
     if (!current) return;
@@ -1057,14 +1145,18 @@ export default function NotebookLesson({
     const group = block.galleryId ? current.blocks.filter(item=>item.galleryId===block.galleryId && item.resource) : [];
     if (group.length > 1 && group[0].id !== block.id) return null;
     const galleryItems = group.flatMap(item=>item.resource && resourceMap.get(resourceKey(item.resource)) ? [resourceMap.get(resourceKey(item.resource))!] : []);
-    const item = block.resource && resourceMap.get(resourceKey(block.resource));
+    // A saved placement can reference an older version no longer in the
+    // current attachment list. The native preview validates that placement;
+    // a missing list row must not prevent reopening or repairing it.
+    const item:ResourceItem|undefined = block.resource && (resourceMap.get(resourceKey(block.resource))??{
+      ...block.resource,name:block.title||t("本节资料","Lesson material"),format:"file",status:"attachment",
+      removed:false,planning:false,lessonCount:0,segmentCount:0});
     const isGallery = group.length > 1;
     const expanded = focusBlockId === block.id;
     const expandable = block.kind === "link" || block.kind === "resource";
     const {Icon,label}=materialType(block,item,isGallery?group.length:0);
     const groupEnd=isGallery?current.blocks.indexOf(group.at(-1)!):index;
     return <article className={`notebook-cell notebook-cell--${block.kind}${expanded?" notebook-reader-expanded":""}`}
-      data-compact-row={block.collapsed&&!expanded&&!isGallery&&!block.records.length&&expandable||undefined}
       data-material-format={item?.format}
       onDragOver={event=>{if(dragging)event.preventDefault();}}
       onDrop={event=>{if(dragging){event.preventDefault();move(dragging,index);setDragging(null);}}}>
@@ -1076,13 +1168,13 @@ export default function NotebookLesson({
           <small className="notebook-material-type">{label}</small>
         </div>
         <div className="notebook-cell-actions">
-          {expandable && <button title={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} aria-label={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} className="notebook-reader-action" onClick={()=>toggleReader(block.id)}>{expanded?<ArrowLeft/>:<Maximize2/>}{block.collapsed&&!expanded&&<span>{t("查看","View")}</span>}</button>}
+          {expandable && <button title={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} aria-label={expanded?t("返回文档","Back to document"):t("放大阅读","Expand reading")} className="notebook-reader-action" onClick={()=>toggleReader(block.id)}>{expanded?<ArrowLeft/>:<Maximize2/>}</button>}
           {!expanded && <>
-            <GameSelect className="notebook-material-menu" value="" valueLabel={t('更多','More')} leadingIcon={<Ellipsis/>} minMenuWidth={162} aria-label={t('资料更多操作','More material actions')} disabled={working} options={[
+            <GameSelect className="notebook-material-menu" value="" valueLabel={t('更多','More')} leadingIcon={<Ellipsis/>} minMenuWidth={162} aria-label={t('资料更多操作','More material actions')} disabled={working||blocked||quizWorking} options={[
               {value:'up',label:t('上移','Move up'),disabled:index===0},
               {value:'down',label:t('下移','Move down'),disabled:groupEnd===current.blocks.length-1},
               {value:'remove',label:t('移除内容块','Remove block')},
-            ]} onChange={value=>{if(value==='up')move(block.id,index-1);else if(value==='down')move(block.id,groupEnd+1);else if(value==='remove')setRemove(block);}}/>
+            ]} onChange={value=>{if(value==='up')move(block.id,index-1);else if(value==='down')move(block.id,groupEnd+1);else if(value==='remove')setRemoveId(block.id);}}/>
             <button className="notebook-cell-fold" aria-expanded={!block.collapsed} aria-label={block.collapsed?t("展开内容","Expand content"):t("收起内容","Fold content")} title={block.collapsed?t("展开内容","Expand content"):t("收起内容","Fold content")} onClick={()=>changeBlock(block.id,value=>({...value,collapsed:!value.collapsed}))}>{block.collapsed?<ChevronRight/>:<ChevronDown/>}</button>
           </>}
         </div>
@@ -1091,7 +1183,8 @@ export default function NotebookLesson({
         {block.kind==="math"&&<RichEditor value={{type:"doc",content:[{type:"blockMath",attrs:{latex:block.latex??""}},{type:"paragraph"}]}} language={language}
           onChange={value=>changeBlock(block.id,item=>({...item,latex:value.content?.find(part=>part.type==="blockMath")?.attrs?.latex??""}))} onFocus={editor=>focusEditor(block.id,editor)}/>}
         {isGallery?<LessonGallery identity={identity} items={galleryItems} language={language} workspaceRevision={current.revision} expanded={expanded} onQuote={(source,image)=>cite(group.find(value=>value.resource&&resourceKey(value.resource)===resourceKey(image))?.id??block.id,source)}/>
-          :block.kind==="resource" ? item?<LessonResource key={resourceKey(item)} identity={identity} item={item} language={language} workspaceRevision={current.revision} onQuote={source=>cite(block.id,source)} webAnnotations={annotationsFor(block)} expanded={expanded}/>
+          :block.kind==="resource" ? item?<LessonResource key={resourceKey(item)} identity={identity} item={item} language={language} workspaceRevision={current.revision} onQuote={source=>cite(block.id,source)} webAnnotations={annotationsFor(block)} expanded={expanded}
+              onRefreshSource={()=>updateResourceSource(block.id,item)} refreshDisabled={blocked||working||quizWorking}/>
             :<p className="notebook-muted">{t("资料原件暂不可用，已有笔记和问答仍保留。","The original is unavailable. Notes and questions are retained.")}</p>:null}
         {block.kind==="link"&&block.url&&<LessonWebPage url={block.url} title={block.title} language={language} annotations={annotationsFor(block)} expanded={expanded} onQuote={source=>cite(block.id,source)}/>}
       </div>}
@@ -1103,7 +1196,7 @@ export default function NotebookLesson({
       </footer>
     </article>;
   }
-  const providerName=PROVIDERS.find(value=>value.id===plan?.provider)?.name;
+  const provider=PROVIDERS.find(value=>value.id===plan?.provider);
   const contextBlock=noteFocus&&focusedNote?current?.blocks.find(block=>block.id===noteFocus.blockId):activeBlock??(quote&&current?.blocks.find(block=>block.id===quote.blockId))??focusedBlock;
   const contextTitle=noteFocus&&focusedNote?focusedNote.title:contextBlock?(contextBlock.title||t('本节正文','Lesson text')):t('本节学习','This lesson');
   return (
@@ -1124,7 +1217,9 @@ export default function NotebookLesson({
         <div className="notebook-heading">
           {lessonNumber&&<span className="notebook-section-medallion">{lessonNumber}</span>}
           <h1 title={node.title}>{node.title}</h1>
-          <span className="notebook-lesson-meta">{node.estimatedMinutes}{t(' 分钟',' min')} · {node.requirement==='optional'?t('选学','Elective'):t('必学','Required')}</span>
+          <GameButton variant="secondary" className="notebook-header-button notebook-goals-button" leadingIcon={<Target/>}
+            aria-haspopup="dialog" aria-expanded={goalsOpen} disabled={interactionLocked}
+            onClick={()=>setGoalsOpen(true)}>{t('学习目标','Learning goals')}</GameButton>
         </div>
         <div className="notebook-save">
           <span
@@ -1152,21 +1247,23 @@ export default function NotebookLesson({
         <section className="notebook-paper" aria-label={t("学习文档","Study document")} data-inline-web-paused={dragging || resizing || noteFocus && !sideNote || quizOpen ? "true" : undefined}>
           {quizOpen && current && <LessonQuiz node={node} language={language} agentOptions={options} workspace={current} current={()=>store.current.current} update={store.update} flush={store.flush} onBack={()=>setQuizOpen(false)} onBusyChange={setQuizWorking}/>}
           <div className="notebook-toolbar" hidden={quizOpen || !!focusBlockId && (!noteFocus || sideNote)}>
-            {!noteFocus&&<GameSelect className="notebook-insert-control" value="" valueLabel={t("插入资料","Insert material")} leadingIcon={<Plus/>} minMenuWidth={174} aria-label={t("插入资料","Insert material")} disabled={blocked||!list.enabled} options={[
-              {value:"file",label:t("本地文件","Local files")},
-              {value:"pdf",label:"PDF"},
-              {value:"web",label:t("网页链接","Web link")},
-              {value:"gallery",label:t("连续图片","Image gallery")},
-              {value:"media",label:t("音视频","Audio / video")},
-              {value:"library",label:t("项目资料库","Project library")},
-              {value:"manage",label:t("管理本节资料","Manage materials")},
+            {!noteFocus&&<GameSelect className="notebook-insert-control" value="" valueLabel={t("插入资料","Insert")} leadingIcon={<Plus/>} minMenuWidth={174} aria-label={t("插入资料","Insert material")} title={t("插入资料","Insert material")} disabled={blocked} options={[
+              {value:"image",label:t("图片","Image"),disabled:!list.enabled},
+              {value:"gallery",label:t("多幅图片","Multiple images"),disabled:!list.enabled},
+              {value:"file",label:t("本地文件","Local files"),disabled:!list.enabled},
+              {value:"web",label:t("链接","Link"),disabled:!list.enabled},
+              {value:"formula",label:t("公式","Formula")},
+              {value:"code",label:t("代码块","Code block")},
             ]} onChange={beginInsert}/>}
             <RichEditorToolbar
               editor={activeEditor?.isDestroyed ? null : activeEditor}
               language={language}
+              onInsertFormula={!noteFocus && !blocked ? () => beginInsert('formula') : undefined}
+              onInsertCode={!noteFocus && !blocked ? () => beginInsert('code') : undefined}
               onQuote={(text) => cite(editorBlock, { quote: text })}
             />
             {!noteFocus&&<button aria-label={t("将正文记为笔记","Add a note about the text")} title={t("将正文记为笔记","Add a note about the text")} className="notebook-inline-action" disabled={!current?.blocks.length||working} onMouseDown={event=>event.preventDefault()} onClick={()=>{const owner=current?.blocks.find(block=>block.id===editorBlock)??current?.blocks[0];if(owner){const text=activeEditor&&!activeEditor.isDestroyed?selectedEditorText(activeEditor):"";newRecord(owner.id,"note",text?{quote:text}:undefined);}}}><StickyNote/></button>}
+            {!noteFocus&&list.enabled&&<button type="button" title={t("管理本节资料","Manage lesson materials")} aria-label={t("管理本节资料","Manage lesson materials")} className="notebook-inline-action" disabled={blocked} onMouseDown={event=>event.preventDefault()} onClick={manageMaterials}><FolderOpen/></button>}
             {!noteFocus&&<button title={t("导出全部 Markdown","Export all Markdown")} aria-label={t("导出全部 Markdown","Export all Markdown")} className="notebook-inline-action" disabled={!current} onClick={()=>void exportMarkdown()}><Download/></button>}
             {chatHidden&&<button className="notebook-inline-action" title={t("展开助手","Show assistant")} aria-label={t("展开助手","Show assistant")} onClick={()=>setChatHidden(false)}><PanelRightOpen/></button>}
             <button
@@ -1195,33 +1292,6 @@ export default function NotebookLesson({
                 {chatHidden&&<button className="notebook-inline-action" title={t("展开助手","Show assistant")} aria-label={t("展开助手","Show assistant")} onClick={()=>setChatHidden(false)}><PanelRightOpen/></button>}
               </div></div>
             </header>}
-            <details className="notebook-goals" open={goalsOpen} onToggle={event=>setGoalsOpen(event.currentTarget.open)} hidden={!!focusBlockId}>
-              <summary>
-                <span><Target aria-hidden="true"/>{t("学习目标", "Learning goals")}</span>
-                <span>
-                  <Clock3 />
-                  {node.estimatedMinutes}
-                  {t(" 分钟", " min")} ·{" "}
-                  {node.requirement === "optional"
-                    ? t("选学", "Elective")
-                    : t("必学", "Required")}
-                </span>
-                <ChevronDown />
-              </summary>
-              <div className="notebook-goals-body">
-                {node.objectives.length===1?<p>{node.objectives[0].description}</p>:<ul>
-                  {node.objectives.map((goal) => <li key={goal.id}>{goal.description}</li>)}
-                </ul>}
-              {Boolean(node.activities?.length) && (
-                <ol>
-                  {node.activities!.map((activity, index) => (
-                    <li key={index}>{activity}</li>
-                  ))}
-                </ol>
-              )}
-              {node.review&&<LegacyLessonContent node={{...node,assessment:undefined}} language={language} collapsible />}
-              </div>
-            </details>
             {store.error && (
               <div className="notebook-alert" role="alert">
                 <p>
@@ -1252,6 +1322,7 @@ export default function NotebookLesson({
             {current && <ContinuousLessonEditor ref={canvas} blocks={current.blocks} language={language}
               readOnly={interactionLocked} focusBlockId={focusBlockId}
               onChangeBlocks={update => {setHistory([]);store.update(value=>({...value,blocks:update(value.blocks)}));}}
+              onRemoveEmptyTextBlock={removeBlankTextBlock}
               onActiveEditor={focusEditor} onQuote={(blockId,text)=>cite(blockId,{quote:text})}
               renderBlock={renderBlock}
               renderTextRecords={block => block.records.length ? renderRecords(block) : null}/>}
@@ -1278,7 +1349,7 @@ export default function NotebookLesson({
         >
           <header className="notebook-chat-heading">
             <div className="notebook-assistant-title"><Gem aria-hidden="true"/>{t("学习助手","Study assistant")}</div>
-            <button title={t("智能体设置","Agent settings")} aria-label={t("智能体设置","Agent settings")} aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(!settingsOpen)}><Settings2/></button>
+            <button title={t("智能体设置","Agent settings")} aria-label={t("智能体设置","Agent settings")} {...settingsTrigger("header")}><Settings2/></button>
             <button title={t("收起助手","Hide assistant")} aria-label={t("收起助手","Hide assistant")} onClick={()=>setChatHidden(true)}><PanelRightClose/></button>
           </header>
           <div className="notebook-chat-tabs" role="tablist" aria-label={t("助手视图","Assistant view")}
@@ -1286,33 +1357,6 @@ export default function NotebookLesson({
               <button id={tabId+"-chat"} role="tab" aria-controls={tabId+"-panel-chat"} tabIndex={chatTab==="chat"?0:-1} aria-selected={chatTab==="chat"} onClick={()=>setChatTab("chat")}><MessageCircle/>{t("对话","Chat")}</button>
               <button id={tabId+"-notes"} role="tab" aria-controls={tabId+"-panel-notes"} tabIndex={chatTab==="notes"?0:-1} aria-selected={chatTab==="notes"} onClick={()=>setChatTab("notes")}><StickyNote/>{t("笔记","Notes")} <small>{records.filter(value=>value.record.kind==="note").length}</small></button>
           </div>
-          {settingsOpen && (
-            <div className="notebook-agent-settings">
-              {plan ? (
-                <>
-                  <PlanningAgentControl
-                    state={plan}
-                    language={language}
-                    busy={working || providerBusy}
-                    onProvider={(provider) => void switchProvider(provider)}
-                  />
-                  <PlanningModelControls
-                    state={{ ...plan, agentOptions: options }}
-                    language={language}
-                    busy={working || providerBusy}
-                    onOptions={setOptions}
-                  />
-                </>
-              ) : (
-                <p>
-                  {t(
-                    "请先在项目中连接智能体。",
-                    "Connect an agent in this project first.",
-                  )}
-                </p>
-              )}
-            </div>
-          )}
           <div className="notebook-chat-panel" role="tabpanel" id={tabId+"-panel-"+chatTab} aria-labelledby={tabId+"-"+chatTab}>
           {chatTab==="notes" ? sideNote&&noteFocus&&focusedNote ? <div className="notebook-chat-scroll notebook-side-note">
             <div className="notebook-side-note-actions">
@@ -1328,7 +1372,14 @@ export default function NotebookLesson({
             {!records.some(value=>value.record.kind==='note')&&<p className="notebook-empty-label">{t('暂无笔记','No notes yet')}</p>}
           </div></> : <>
           <div className="notebook-chat-context">
-            <div className="notebook-context-main"><span className="notebook-context-icon">{noteFocus?<StickyNote/>:contextBlock?.kind==='resource'||contextBlock?.kind==='link'?<Paperclip/>:<MessageCircle/>}</span><span><small>{noteFocus&&focusedNote?t('针对笔记','About note'):contextBlock&&contextBlock.kind!=='text'?t('关联资料','Related material'):t('学习对话','Conversation')}</small><strong title={contextTitle}>{contextTitle}</strong></span></div>
+            <div className="notebook-context-main">
+              <span className="notebook-context-icon" aria-hidden="true">{noteFocus?<StickyNote/>:contextBlock?.kind==='resource'||contextBlock?.kind==='link'?<Paperclip/>:<MessageCircle/>}</span>
+              <span>
+                {noteFocus&&focusedNote ? <small>{t('针对笔记','About note')}</small>
+                  : contextBlock&&contextBlock.kind!=='text' ? <small>{t('关联资料','Related material')}</small> : null}
+                <strong title={contextTitle}>{contextTitle}</strong>
+              </span>
+            </div>
             <button disabled={working||!current||importing} onClick={()=>{const id=noteFocus?.blockId??focusBlockId??activeBlock?.id??quote?.blockId??conversationBlock();if(id)newRecord(id,"question",undefined,undefined,noteFocus?.blockId===id?noteFocus.recordId:undefined);}}><Plus/>{t("新提问","New question")}</button>
           </div>
           {otherDrafts.length>0&&<div className="notebook-draft-list"><label htmlFor={tabId+"-drafts"}>{t("未发送草稿","Unsent drafts")} ({otherDrafts.length})</label><GameSelect id={tabId+"-drafts"} value="" valueLabel={t("切换草稿","Switch draft")} aria-label={t("切换到未发送草稿","Switch to unsent draft")} options={otherDrafts.map(([key,value])=>({value:key,label:value.text.trim().slice(0,70)||t('含引用或文件的草稿','Draft with references or files')}))} onChange={key=>{const value=drafts[key];if(!value)return;setSelection(value.selection);setNoteFocus(value.noteFocus);setChatTab("chat");setChatHidden(false);requestAnimationFrame(()=>input.current?.focus());}}/></div>}
@@ -1406,6 +1457,17 @@ export default function NotebookLesson({
               </p>
             )}
             </div>
+            <svg className="notebook-chat-horizon" viewBox="0 0 440 172" fill="none" stroke="currentColor"
+              strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" focusable="false">
+              <path d="M0 94l42-14 18 5 35-21 17 8 19-14 24 23 28 9 33 21m-198 6 43-15 36 3 49-24M60 85l20 3 15-24m0 0 8 20 10 2 18-28" opacity=".48"/>
+              <path d="M167 128l47-32 19 3 46-48 13 9 16-26 32 34 13 3 16 18 28-10 43 15M233 99l42-22 4-26m13 9 9 7 7-33 13 45 19-11m-65 9 26-10-21 30 19-8 22-10 23 22 25-12"/>
+              <path d="M0 99l55 17 32-7 26 8 26-3 55 20 46 3 24 15m176-46-36-8-36 10-9 9-51-7-29 14-37 1-25 12" fill="currentColor" fillOpacity=".035"/>
+              <path d="M0 135l54-9 49 15 22-4 33 14 27 2 31 19m224-43-55-11-14 7-38 4-34 16-38 6-27 21" opacity=".68"/>
+              <path d="M130 163c52-21 126 13 93-12s104-7 106-44" strokeDasharray="3 5"/>
+              <circle cx="329" cy="101" r="4"/><circle cx="329" cy="101" r="1" fill="currentColor"/>
+              <circle cx="198" cy="52" r="15"/><path d="M179 45a20 20 0 0 1 36-4m2 18a20 20 0 0 1-35 5M158 58h33m20-5h25m-42 13h29"/>
+              <path d="M119 25l1.5 5.5L126 32l-5.5 1.5L119 39l-1.5-5.5L112 32l5.5-1.5ZM368 36v10m-5-5h10M70 49v6m-3-3h6m180-28v6m-3-3h6"/>
+            </svg>
           </div>
           <span className="notebook-sr-only" role="status">{working?workingStage:replyAnnouncement}</span>
           {scroll.newContent&&<button className="notebook-chat-new" onClick={scroll.followLatest}><ArrowDown/>{t("查看最新回复","Latest reply")}</button>}
@@ -1443,7 +1505,7 @@ export default function NotebookLesson({
             {attachments.map(id=>{const title=current?.blocks.find(block=>block.id===id)?.title||t('文件不可用','Unavailable file');return <div className="notebook-citation" key={id}><File aria-hidden="true"/><span title={title}>{title}</span><button type="button" aria-label={t('移除附件 ','Remove attachment ')+title} onClick={()=>changeDraft({attachments:attachments.filter(value=>value!==id)})}><X/></button></div>;})}
             </div>}
             <textarea
-              ref={input}
+              ref={setQuestionInput}
               name="lesson-question"
               autoComplete="off"
               value={composer}
@@ -1453,20 +1515,29 @@ export default function NotebookLesson({
               onCompositionStart={() => ime.current.start()}
               onCompositionEnd={() => ime.current.end()}
               onKeyUp={(event) => ime.current.keyUp(event.nativeEvent)}
+              onBlur={() => ime.current.reset()}
               onKeyDown={(event) => {
-                if (ime.current.keyDown(event.nativeEvent)) return;
+                const composing=ime.current.active(event.nativeEvent);
+                if (ime.current.keyDown(event.nativeEvent)) {
+                  if(event.key==="Enter"&&!composing)event.preventDefault();
+                  return;
+                }
                 if (event.key === "Backspace" && !composer && quote) {
                   event.preventDefault();
                   setQuote(null);
                 }
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  submitQuestion();
+                  if(!event.repeat)submitQuestion();
                 }
               }}
             />
             <div className="notebook-composer-actions">
-              <button type="button" className="notebook-composer-model" title={t('智能体设置','Agent settings')} onClick={()=>setSettingsOpen(value=>!value)}><span className="notebook-model-dot" data-selected={!!providerName||undefined}/><strong>{providerName??t('选择智能体','Choose agent')}</strong>{providerName&&<small>{t('学习助手','Study assistant')}</small>}</button>
+              <button type="button" className="notebook-composer-model" title={t('智能体设置','Agent settings')} {...settingsTrigger("composer")}>
+                {provider ? <img src={agentAssetRoot+provider.icon} alt=""/> : <Bot aria-hidden="true"/>}
+                <strong>{provider?.name??t('选择智能体','Choose agent')}</strong>
+                <ChevronDown aria-hidden="true"/>
+              </button>
               {list.enabled&&<button type="button" className="notebook-composer-attach" disabled={blocked||working||!list.loaded} title={t('添加文件到提问（也会保存为本节资料）','Attach files to the question and keep them in this lesson')} aria-label={t('添加文件到提问','Attach files to question')} onClick={()=>void chooseMaterials(undefined,true)}>{importing?<LoaderCircle className="notebook-spinner"/>:<Paperclip/>}</button>}
               {working ? (
                 <button type="button" className="notebook-send" aria-label={t('停止回答','Stop reply')} title={t('停止回答','Stop reply')} onClick={() => void stop()}>
@@ -1490,8 +1561,21 @@ export default function NotebookLesson({
           </div>
           {chatTab!=="chat"&&<div hidden role="tabpanel" id={tabId+"-panel-chat"} aria-labelledby={tabId+"-chat"}/>}
           {chatTab!=="notes"&&<div hidden role="tabpanel" id={tabId+"-panel-notes"} aria-labelledby={tabId+"-notes"}/>}
+          {settingsAnchor && <LessonAgentSettings key={settingsAnchor.origin} id={settingsId} anchor={settingsAnchor}
+            plan={plan} language={language} options={options} busy={working || providerBusy}
+            onProvider={switchProvider} onOptions={setOptions} onClose={closeSettings}/>}
         </aside>
       </div>
+      {goalsOpen&&<Modal title={t('学习目标','Learning goals')} closeLabel={t('关闭','Close')} className="notebook-goals-dialog" focusHeading onClose={()=>setGoalsOpen(false)}>
+        <p className="notebook-goals-meta"><Clock3 aria-hidden="true"/><span>{node.estimatedMinutes}{t(' 分钟',' min')}</span><span aria-hidden="true">·</span><span>{node.requirement==='optional'?t('选学','Elective'):t('必学','Required')}</span></p>
+        <div className="notebook-goals-body">
+          {node.objectives.length===1?<p>{node.objectives[0].description}</p>:<ul>
+            {node.objectives.map(goal=><li key={goal.id}>{goal.description}</li>)}
+          </ul>}
+          {Boolean(node.activities?.length)&&<ol>{node.activities!.map((activity,index)=><li key={index}>{activity}</li>)}</ol>}
+          {node.review&&<LegacyLessonContent node={{...node,assessment:undefined}} language={language} collapsible/>}
+        </div>
+      </Modal>}
       {(notice || error) && (
         <div className="notebook-toast" role={error ? "alert" : "status"}>
           <span>{error || notice}</span>
@@ -1551,7 +1635,9 @@ export default function NotebookLesson({
               routeId,
               nodeId: node.id,
             });
-            if(report?.overLimit)throw Error('RESOURCE_LIMIT');
+            if(report.unsupportedFiles?.length)throw Error('RESOURCE_UNSUPPORTED_FILE');
+            if(report.overLimit)throw Error('RESOURCE_LIMIT');
+            if(!report.added&&!report.duplicates)throw Error('RESOURCE_UNAVAILABLE');
             placeMaterials([item],insertion.current);
             insertion.current=null;
             await list.refresh();
@@ -1559,30 +1645,24 @@ export default function NotebookLesson({
           }}
         />
       )}
-      {remove && (
+      {removalIds.size>0 && (
         <Modal
           title={t("移除内容块？", "Remove this block?")}
           closeLabel={t("取消", "Cancel")}
-          onClose={() => setRemove(null)}
+          onClose={() => setRemoveId(null)}
         >
           <p>
-            {remove.records.length ||
-            remove.kind === "resource" ||
-            remove.kind === "link"
-              ? t(
-                  "已有笔记和问答会保留，资料预览将收起。原件不会删除。",
-                  "Notes and threads stay. The source preview will be folded. The original is kept.",
-                )
-              : t(
-                  "此操作可撤销，原件不会删除。",
-                  "You can undo this action. The original is kept.",
-                )}
+            {removalIds.size>1?t("将移除整个图片组。","The entire image gallery will be removed."):null}
+            {removalHasRecords?t("该内容块及其笔记、问答将从本节文档移除。","This block and its notes and threads will be removed from the lesson document."):
+              t("该内容块将从本节文档移除。","This block will be removed from the lesson document.")}
+            {t("可撤销内容块操作，原件不会删除。","You can undo the block removal; the original materials are kept.")}
           </p>
+          {removalHasDrafts&&<p>{t("此块的未发送草稿将丢弃，其他草稿中相关引用将解除。","Unsent drafts for this block will be discarded and related references in other drafts will be removed.")}</p>}
           <div className="confirmation-actions">
-            <GameButton variant="secondary" onClick={() => setRemove(null)}>
+            <GameButton variant="secondary" onClick={() => setRemoveId(null)}>
               {t("取消", "Cancel")}
             </GameButton>
-            <GameButton variant="danger" onClick={removeBlock}>
+            <GameButton variant="danger" onClick={removeBlock} disabled={blocked||working||quizWorking}>
               {t("确认移除", "Remove")}
             </GameButton>
           </div>

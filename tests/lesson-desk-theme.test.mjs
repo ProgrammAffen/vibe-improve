@@ -29,12 +29,12 @@ test('all route map scenes share one textured learning-desk structure and overri
   assert.match(app,/theme=\{lessonTheme\}/);
 });
 
-test('every terrain has the approved low-poly shell, dark assistant, reading paper and beveled panel edges', async () => {
+test('every terrain has a restrained low-poly shell, smooth dark assistant, reading paper and beveled panel edges', async () => {
   const css = await workbenchCSS();
   const texture = await readFile('apps/local-ui/src/components/lesson-facets.css','utf8');
   const notebook = await readFile('apps/local-ui/src/components/NotebookLesson.tsx','utf8');
   assert.ok(css.includes('./lesson-facets.css') || notebook.includes('./lesson-facets.css'),'The texture must actually load');
-  for (const role of ['facets','paper-grain','facet-bevel','cut'])
+  for (const role of ['facets','band-facets','paper-grain','facet-bevel','control-bevel','cut'])
     assert.match(texture,new RegExp('--nb-'+role+'\\s*:'),'Shared texture role '+role);
   assert.match(texture,/--nb-facets:\s*url\("data:image\/svg\+xml,/);
   assert.match(texture,/--nb-paper-grain:\s*url\("data:image\/svg\+xml,/);
@@ -42,7 +42,18 @@ test('every terrain has the approved low-poly shell, dark assistant, reading pap
   assert.match(css,/\.notebook-header\s*\{[^}]*background:\s*var\(--nb-facets\)/);
   assert.match(css,/\.notebook-toolbar\s*\{[^}]*background:\s*var\(--nb-facets\)/);
   assert.match(css,/\.notebook-paper\s*\{[^}]*background:\s*[\s\S]*?var\(--nb-paper-grain\)[^}]*var\(--nb-paper\)[^}]*var\(--nb-rim-gradient\)/);
-  assert.match(css,/\.notebook-chat\s*\{[^}]*background:\s*[\s\S]*?var\(--nb-facets\)[^}]*var\(--nb-assistant\)[^}]*var\(--nb-rim/);
+  const final=css.split('/* Final control/material refinement.')[1];
+  assert.ok(final,'Check the final material overrides rather than historical CSS');
+  assert.match(final,/\.notebook-chat\s*\{[^}]*background:\s*[^}]*var\(--nb-assistant\)/);
+  for (const selector of ['notebook-chat','notebook-chat-heading','notebook-chat-message','notebook-chat-message.is-user']) {
+    const rule=final.split('.'+selector+' {')[1]?.split('}')[0];
+    assert.ok(rule,selector+' has a final surface rule');
+    assert.doesNotMatch(rule,/var\(--nb-[\w-]*facets?\)/,selector+' uses a smooth surface');
+  }
+  assert.match(final,/\.notebook-page \.notebook-chat-tabs button\[aria-selected=true\]\s*\{[^}]*background:transparent/);
+  assert.match(texture,/--nb-control-bevel:\s*url\("data:image\/svg\+xml,/);
+  assert.match(final,/clip-path:var\(--nb-plate-cut\)/);
+  assert.match(final,/border-image:var\(--nb-control-bevel\) 14 fill \/ 8px 10px stretch/);
   assert.match(css,/\.notebook-paper,\s*\.notebook-chat\s*\{[^}]*clip-path:\s*var\(--nb-panel-cut\)/);
   assert.match(css,/\.notebook-composer\s*\{[^}]*background:\s*var\(--nb-paper-grain\)[^}]*var\(--nb-chat-paper\)/);
   assert.match(css,/\.notebook-chat-message\.is-user\s*\{[^}]*background:[^}]*var\(--nb-assistant-bubble\)/);

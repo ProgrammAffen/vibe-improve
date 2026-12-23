@@ -26,8 +26,6 @@
 .stone-dialog .has-field-icon input{padding-inline-start:12px}
 .stone-dialog .password-toggle{align-self:stretch;flex:0 0 44px;width:44px;min-height:46px;min-width:44px;padding:10px;background:transparent;color:#56462e}
 .stone-dialog .password-toggle svg{width:21px;height:21px}
-.stone-dialog .password-toggle:not(:disabled):hover{background:#b9a782;color:#fff8e8}
-.stone-dialog .password-toggle:focus-visible{background:#b9a782;color:#fff8e8}
 .stone-dialog .password-fields{display:flex;flex-direction:column;gap:14px}
 .stone-dialog .field-error{font-size:14px;line-height:1.5;color:#a03c25;margin-block:8px 0}
 .stone-dialog .password-rule{font-size:12px;line-height:1.6;color:#766448}
@@ -39,8 +37,6 @@
 .stone-dialog .auth-submit .game-button{width:84%;min-width:0;min-height:58px;font-size:22px}
 .stone-dialog .auth-links{display:flex;align-items:center;justify-content:space-around;gap:8px 24px;margin-top:0}
 .stone-dialog .auth-links button{font-size:17px;line-height:1.5;padding:6px 2px;min-height:44px;max-width:100%;text-align:center;color:#51432c;text-decoration:none}
-.stone-dialog .auth-links button:hover{background:#8a7655;color:#fff8e8;text-decoration:underline;text-underline-offset:4px}
-.stone-dialog .auth-links button:focus-visible{background:#8a7655;color:#fff8e8;text-decoration:underline;text-underline-offset:4px}
 .stone-dialog .verification-email{display:flex;align-items:center;gap:12px;min-height:46px;margin:0;padding:10px 14px;color:#66563e;background:#e5d8bf;border:1.5px solid #b8aa90;border-radius:4px;font-size:14px}
 .stone-dialog .verification-email svg{flex:0 0 21px;width:21px;height:21px}
 .stone-dialog .verification-email span{min-width:0;overflow-wrap:anywhere}

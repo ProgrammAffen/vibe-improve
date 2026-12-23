@@ -1,5 +1,6 @@
 import Cocoa
 import CoreFoundation
+import QuartzCore
 import WebKit
 
 /// Viewport coordinates from the trusted notebook page, in CSS pixels with a top-left origin.
@@ -7,6 +8,8 @@ struct InlineBrowserPlacement {
     let frame: CGRect
     let clip: CGRect
     let viewport: CGSize
+    let occlusions: [CGRect]
+    let interactive: Bool
 
     init?(_ value: [String: Any]) {
         guard let frame = Self.rect(value["frame"]), let clip = Self.rect(value["clip"]),
@@ -17,10 +20,22 @@ struct InlineBrowserPlacement {
         self.frame = frame
         self.clip = clip
         self.viewport = CGSize(width: width, height: height)
+        // Older bundled notebook pages did not send popup geometry. Accept
+        // that shape with an interactive, unoccluded native surface.
+        if let raw = value["occlusions"] {
+            guard let list = raw as? [Any], list.count <= 16 else { return nil }
+            let rects = list.compactMap(Self.rect)
+            guard rects.count == list.count else { return nil }
+            self.occlusions = rects
+        } else { self.occlusions = [] }
+        if let raw = value["interactive"] {
+            guard let enabled = raw as? NSNumber, CFGetTypeID(enabled) == CFBooleanGetTypeID() else { return nil }
+            self.interactive = enabled.boolValue
+        } else { self.interactive = true }
     }
 
     /// Keep the page at its full slot size. The container alone intersects the visible area.
-    func layout(in hostBounds: CGRect, hostIsFlipped: Bool = false) -> (container: CGRect, page: CGRect)? {
+    func layout(in hostBounds: CGRect, hostIsFlipped: Bool = false) -> (container: CGRect, page: CGRect, regions: [CGRect], interactive: Bool)? {
         guard !hostBounds.isEmpty else { return nil }
         let visible = frame.intersection(clip).intersection(CGRect(origin: .zero, size: viewport))
         guard !visible.isEmpty else { return nil }
@@ -31,7 +46,31 @@ struct InlineBrowserPlacement {
         let page = CGRect(x: (frame.minX - visible.minX) * scaleX,
                           y: (visible.maxY - frame.maxY) * scaleY,
                           width: frame.width * scaleX, height: frame.height * scaleY)
-        return (container, page)
+        // The native clip view is unflipped. Convert popup cut-outs from CSS
+        // pixels into local native coordinates, independently of host flipping.
+        let bounds = CGRect(origin: .zero, size: container.size)
+        var regions = [bounds]
+        for overlap in occlusions.map({ visible.intersection($0) }) where !overlap.isEmpty {
+            let hole = CGRect(x: (overlap.minX - visible.minX) * scaleX,
+                              y: (visible.maxY - overlap.maxY) * scaleY,
+                              width: overlap.width * scaleX, height: overlap.height * scaleY)
+            // Subtract each hole from positive visible rectangles. Overlapping
+            // popups must not expose pixels again (as even-odd holes would).
+            regions = regions.flatMap { Self.subtract(hole, from: $0) }
+        }
+        guard !regions.isEmpty else { return nil }
+        return (container, page, regions, interactive)
+    }
+
+    private static func subtract(_ hole: CGRect, from rect: CGRect) -> [CGRect] {
+        let overlap = rect.intersection(hole)
+        guard !overlap.isEmpty else { return [rect] }
+        return [
+            CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: overlap.minY - rect.minY),
+            CGRect(x: rect.minX, y: overlap.maxY, width: rect.width, height: rect.maxY - overlap.maxY),
+            CGRect(x: rect.minX, y: overlap.minY, width: overlap.minX - rect.minX, height: overlap.height),
+            CGRect(x: overlap.maxX, y: overlap.minY, width: rect.maxX - overlap.maxX, height: overlap.height),
+        ].filter { !$0.isEmpty }
     }
 
     private static func rect(_ value: Any?) -> CGRect? {
@@ -47,6 +86,48 @@ struct InlineBrowserPlacement {
         guard let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
         let number = CGFloat(value.doubleValue)
         return number.isFinite && abs(number) <= max ? number : nil
+    }
+}
+
+/// A rectangular live native web view with transparent holes for notebook UI.
+/// It returns no hit in those holes; menu-open geometry can also temporarily
+/// route click-away events to the notebook without hiding the webpage.
+final class InlineBrowserClipView: NSView {
+    private(set) var interactive = true
+    private var regions: [CGRect] = []
+
+    func present(regions: [CGRect], interactive: Bool) {
+        let changed = self.regions != regions
+        self.regions = regions
+        self.interactive = interactive
+        // Only rebuild the path when geometry changed. AppKit may reuse its
+        // backing layer between scrolling, resizing, or other updates.
+        guard let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if regions.count == 1, regions[0] == bounds {
+            layer.mask = nil
+            return
+        }
+        guard changed || layer.mask?.frame != bounds else { return }
+        let path = CGMutablePath()
+        for rect in regions { path.addRect(rect) }
+        let mask = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+        mask.frame = bounds
+        mask.fillColor = NSColor.white.cgColor
+        mask.path = path
+        layer.mask = mask
+    }
+
+    func acceptsHit(at localPoint: CGPoint) -> Bool {
+        interactive && regions.contains { $0.contains(localPoint) }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let parent = superview, frame.contains(point),
+              acceptsHit(at: convert(point, from: parent)) else { return nil }
+        return super.hitTest(point)
     }
 }
 
@@ -69,7 +150,9 @@ final class InlineLessonBrowserController {
 
     @discardableResult
     func update(_ value: [String: Any]) -> Bool {
-        guard Set(value.keys) == ["id", "url", "frame", "clip", "viewport"],
+        let required: Set<String> = ["id", "url", "frame", "clip", "viewport"]
+        let keys = Set(value.keys)
+        guard required.isSubset(of: keys), keys.isSubset(of: required.union(["occlusions", "interactive"])),
               let id = value["id"] as? String, id.utf8.count == 36, UUID(uuidString: id) != nil,
               let address = value["url"] as? String, let url = BrowserAddress.url(address),
               let placement = InlineBrowserPlacement(value), let host, let parent = host.superview
@@ -83,7 +166,7 @@ final class InlineLessonBrowserController {
         let containerFrame = host.convert(layout.container, to: parent)
         updateOrder += 1
         if let page = pages[id] {
-            page.place(container: containerFrame, content: layout.page, order: updateOrder)
+            page.place(container: containerFrame, content: layout.page, regions: layout.regions, interactive: layout.interactive, order: updateOrder)
             return true
         }
 
@@ -101,7 +184,7 @@ final class InlineLessonBrowserController {
         if let configuration = annotationSets[id] { page.annotations.configure(configuration) }
         pages[id] = page
         parent.addSubview(page.container, positioned: .above, relativeTo: host)
-        page.place(container: containerFrame, content: layout.page, order: updateOrder)
+        page.place(container: containerFrame, content: layout.page, regions: layout.regions, interactive: layout.interactive, order: updateOrder)
         page.load(URLRequest(url: url))
         return true
     }
@@ -139,18 +222,11 @@ final class InlineLessonBrowserController {
         return pages[id]?.annotations.resolve(requestId: requestId, ok: ok.boolValue) ?? false
     }
 
-    private final class ClipView: NSView {
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard frame.contains(point) else { return nil }
-            return super.hitTest(point)
-        }
-    }
-
     private enum State: String { case loading, ready, failed }
 
     private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let source: URL
-        let container: NSView = ClipView()
+        let container = InlineBrowserClipView()
         let annotations: InlinePageAnnotations
         private let browser: WKWebView
         private let onState: (State) -> Void
@@ -178,10 +254,11 @@ final class InlineLessonBrowserController {
             annotations.attach(to: browser, container: container)
         }
 
-        func place(container frame: CGRect, content: CGRect, order: Int) {
+        func place(container frame: CGRect, content: CGRect, regions: [CGRect], interactive: Bool, order: Int) {
             self.order = order
             if container.frame != frame { container.frame = frame }
             if browser.frame != content { browser.frame = content }
+            container.present(regions: regions, interactive: interactive)
             setVisible(true)
             annotations.layout()
         }
@@ -193,7 +270,7 @@ final class InlineLessonBrowserController {
 
         private func refreshVisibility() {
             let hidden = !visible || state != .ready
-            if hidden, !container.isHidden, let window = container.window,
+            if (hidden || !container.interactive), !container.isHidden, let window = container.window,
                let focused = window.firstResponder as? NSView, focused.isDescendant(of: container) {
                 window.makeFirstResponder(nil)
             }

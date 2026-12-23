@@ -77,6 +77,14 @@ export function reportMessage(report: ResourceImport, language: Language, lesson
     const suffix = report.invalidLines.length > 10 ? '…' : '';
     summary.push(t('无效链接行 ' + lines + suffix, 'Invalid link lines ' + lines + suffix));
   }
+  if (report.unsupportedFiles?.length) {
+    const names = report.unsupportedFiles.slice(0, 10).join(language === 'en' ? ', ' : '、');
+    const extra = report.unsupportedFiles.length - 10;
+    summary.push(t(
+      '不支持以下文件格式，未导入：' + names + (extra > 0 ? ' 等 ' + report.unsupportedFiles.length + ' 个文件' : ''),
+      'Unsupported files (not imported): ' + names + (extra > 0 ? ' (' + report.unsupportedFiles.length + ' total)' : ''),
+    ));
+  }
   if (report.skipped) summary.push(t(report.skipped + ' 个项目不可读取或为链接文件', report.skipped + ' unreadable files or aliases skipped'));
   if (report.scanLimited) summary.push(t('还有文件未扫描', 'Some files were not scanned'));
   return summary.join(' · ');
@@ -124,6 +132,7 @@ export default function ResourceDialog({projectId, language, list, scope, inheri
   function undo(item: ResourceItem) {
     void run(async () => {
       const report = await resourceService.attachLesson(projectId, item, scope);
+      if (report.unsupportedFiles?.length) throw new Error('RESOURCE_UNSUPPORTED_FILE');
       if (report.overLimit) throw new Error('RESOURCE_LIMIT');
       if (!report.added && !report.duplicates) throw new Error('RESOURCE_UNAVAILABLE');
       setRemoved(values => values.filter(value => resourceKey(value.item) !== resourceKey(item)));

@@ -23,10 +23,12 @@ export default function LessonPDF({
   onQuote,
   expanded,
   onExpand,
+  onReadFailure,
 }: ReaderFocusProps & {
   url: string;
   language: Language;
   onQuote: (source: LessonSource) => void;
+  onReadFailure?: () => void;
 }) {
   const t = (zh: string, en: string) => translate(language, zh, en);
   const [pdf, setPDF] = useState<PDFDocumentProxy>();
@@ -35,6 +37,8 @@ export default function LessonPDF({
   const [zoom, setZoom] = useState(2),
     [width, setWidth] = useState(0);
   const [failed, setFailed] = useState(false);
+  const readFailure=useRef(onReadFailure);
+  readFailure.current=onReadFailure;
   const [readyPage, setReadyPage] = useState(0);
   const pane = useRef<HTMLDivElement>(null),
     sheet = useRef<HTMLDivElement>(null);
@@ -57,7 +61,7 @@ export default function LessonPDF({
         if (active) setPDF(value);
       },
       () => {
-        if (active) setFailed(true);
+        if (active) {setFailed(true);readFailure.current?.();}
       },
     );
     return () => {
@@ -127,7 +131,7 @@ export default function LessonPDF({
       if (active) setReadyPage(page);
     }
     void draw(pdf, scroll, paper).catch(() => {
-      if (active) setFailed(true);
+      if (active) {setFailed(true);readFailure.current?.();}
     });
     return () => {
       active = false;

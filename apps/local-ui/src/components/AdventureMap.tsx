@@ -265,7 +265,8 @@ function LandmarkCard({selection, chapter, lesson, unmet, status, completed, mas
 
 export function AdventureMap({route, language, onStartLesson, startPending=false, startError, onEdit, onBack, initialNodeId, currentNodeId, completedNodeIds = EMPTY, masteredNodeIds = EMPTY, skippedReasons = NO_SKIPS, onSkipLesson, onMasterLesson}: Props) {
   const {lessons, chapters} = useMemo(() => ({
-    lessons: new Map(route.chapters.flatMap(chapter => chapter.nodes.map(node => [node.id, {chapter, node}] as const))),
+    lessons: new Map(route.chapters.flatMap((chapter, c) => chapter.nodes.map((node, n) =>
+      [node.id, {chapter, node, number: `${c + 1}.${n + 1}`}] as const))),
     chapters: new Map(route.chapters.map(chapter => [chapter.id, chapter] as const)),
   }), [route.chapters]);
   const pages = useMemo(() => createRouteMapPages(route), [route]);
@@ -305,6 +306,11 @@ export function AdventureMap({route, language, onStartLesson, startPending=false
   const pageIndex = Math.min(pageChoice ?? startingIndex, Math.max(0, pages.length - 1));
   const projected = useMemo(() => pages[pageIndex] ? projectMapPage(pages[pageIndex], viewport, pages[pageIndex - 1]) : undefined, [pages, pageIndex, viewport]);
   const page = projected?.page;
+  // Use the light page index so reading a destination never generates its geometry.
+  const previousId = pages[pageIndex - 1]?.lessonIds.at(-1);
+  const nextId = pages[pageIndex + 1]?.lessonIds[0];
+  const previous = previousId ? lessons.get(previousId) : undefined;
+  const next = nextId ? lessons.get(nextId) : undefined;
   const markers = useMemo(() => page?.nodes.map(node => ({node, placement: pawPlacement(page, node)})) ?? [], [page]);
   const terrain = page?.themeId ?? 'grassland';
   const progress = learningProgressSummary([...lessons.values()].map(({node}) => node), completedNodeIds, masteredNodeIds);
@@ -396,13 +402,19 @@ export function AdventureMap({route, language, onStartLesson, startPending=false
         </div>
       </div>
       <nav ref={pagination} className="adventure-map-pages" aria-label={translate(language, '地图分页', 'Map pages')}>
-        <GameButton variant="secondary" leadingIcon={<ArrowLeft/>} disabled={startPending || pageIndex === 0} onClick={() => changePage(pageIndex - 1)}>{translate(language, '上一页', 'Previous page')}</GameButton>
+        <GameButton variant="secondary" leadingIcon={<ArrowLeft/>} disabled={startPending || pageIndex === 0}
+          title={previous?.node.title} onClick={() => changePage(pageIndex - 1)}>
+          {translate(language, '上一页', 'Previous page')}{previous && <small> · {previous.number}</small>}
+        </GameButton>
         <GameSelect className="adventure-map-page-select" menuClassName="adventure-map-page-options"
           aria-label={translate(language, '跳转到指定页', 'Go to page')}
           valueLabel={translate(language, `第${pageIndex + 1}页`, `Page ${pageIndex + 1}`)}
           disabled={startPending} value={String(pageIndex)} onChange={value => changePage(Number(value))}
           options={pages.map(item => ({value: String(item.pageIndex), label: String(item.pageNumber)}))}/>
-        <GameButton variant="secondary" leadingIcon={<ArrowRight/>} disabled={startPending || pageIndex >= pages.length - 1} onClick={() => changePage(pageIndex + 1)}>{translate(language, '下一页', 'Next page')}</GameButton>
+        <GameButton variant="secondary" leadingIcon={<ArrowRight/>} disabled={startPending || pageIndex >= pages.length - 1}
+          title={next?.node.title} onClick={() => changePage(pageIndex + 1)}>
+          {translate(language, '下一页', 'Next page')}{next && <small> · {next.number}</small>}
+        </GameButton>
       </nav>
     </> : <p className="adventure-map-empty">{translate(language, '暂无学习小节', 'No lessons yet')}</p>}
     {selection && selectedChapter && <LandmarkCard key={selection.node.key} selection={selection} chapter={selectedChapter}

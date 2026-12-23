@@ -1,6 +1,6 @@
 import {useState, type ReactNode} from 'react';
 import {useEditorState, type Editor} from '@tiptap/react';
-import {Bold, Italic, Strikethrough, Underline, List, ListOrdered, Quote, Code, Braces, Undo2, Redo2, Link2, FileCode2, MessageCircle, Download} from 'lucide-react';
+import {Bold, Italic, Strikethrough, Underline, List, ListOrdered, Quote, Code, Sigma, Undo2, Redo2, Link2, FileCode2, MessageCircle, Download} from 'lucide-react';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import GameSelect from '../components/GameSelect';
 import GameButton from '../components/GameButton';
@@ -11,12 +11,12 @@ import {prepareHTMLImport, safeLink} from './import-content';
 import {selectedEditorText} from './RichEditor';
 import './rich-editor.css';
 
-export type RichEditorToolbarProps = {editor: Editor | null; language: Language; onQuote?: (text: string) => void; className?: string};
+export type RichEditorToolbarProps = {editor: Editor | null; language: Language; onQuote?: (text: string) => void; onInsertFormula?: () => void; onInsertCode?: () => void; className?: string};
 type ToolbarAction = {id: string; label: string; icon: ReactNode; run: () => void; active?: boolean; unavailable?: boolean};
 type SourceDraft = {editor: Editor; format: 'markdown' | 'html'; source: string; doc: ProseMirrorNode};
 type LinkDraft = {editor: Editor; source: string; from: number; to: number; doc: ProseMirrorNode};
 
-export function RichEditorToolbar({editor, language, onQuote, className = ''}: RichEditorToolbarProps) {
+export function RichEditorToolbar({editor, language, onQuote, onInsertFormula, onInsertCode, className = ''}: RichEditorToolbarProps) {
   const t = (zh: string, en: string) => translate(language, zh, en);
   const [source, setSource] = useState<SourceDraft | null>(null);
   const [link, setLink] = useState<LinkDraft | null>(null);
@@ -36,8 +36,10 @@ export function RichEditorToolbar({editor, language, onQuote, className = ''}: R
     };
   }});
   const disabled = !state?.editable;
+  const unavailable = (action: ToolbarAction) =>
+    Boolean(action.unavailable || (disabled && !(action.id === 'formula' && onInsertFormula) && !(action.id === 'code' && onInsertCode)));
   function tool(action: ToolbarAction) {
-    return <button key={action.id} type="button" title={action.label} aria-label={action.label} aria-pressed={action.active} disabled={disabled || action.unavailable}
+    return <button key={action.id} type="button" title={action.label} aria-label={action.label} aria-pressed={action.active} disabled={unavailable(action)}
       className="lesson-rich-tool" onMouseDown={event => event.preventDefault()} onClick={action.run}>{action.icon}</button>;
   }
   function openSource() {
@@ -82,11 +84,14 @@ export function RichEditorToolbar({editor, language, onQuote, className = ''}: R
     {id: 'bullet', label: t('无序列表', 'Bullet list'), icon: <List/>, run: () => editor?.chain().focus().toggleBulletList().run(), active: state?.bullet},
     {id: 'ordered', label: t('有序列表', 'Numbered list'), icon: <ListOrdered/>, run: () => editor?.chain().focus().toggleOrderedList().run(), active: state?.ordered},
     {id: 'quote', label: t('引用', 'Blockquote'), icon: <Quote/>, run: () => editor?.chain().focus().toggleBlockquote().run(), active: state?.quote},
-    {id: 'code', label: t('代码块', 'Code block'), icon: <Code/>, run: () => editor?.chain().focus().toggleCodeBlock().run(), active: state?.code},
+    {id: 'code', label: t('代码块', 'Code block'), icon: <Code/>, run: () => {
+      if (onInsertCode && !state?.code) onInsertCode();
+      else editor?.chain().focus().toggleCodeBlock().run();
+    }, active: state?.code},
   ];
   const insert: ToolbarAction[] = [
     {id: 'link', label: t('添加链接', 'Add link'), icon: <Link2/>, active: state?.link, run: () => {if (editor) {setError(''); setLink({editor, source: editor.getAttributes('link').href ?? '', from: editor.state.selection.from, to: editor.state.selection.to, doc: editor.state.doc});}}},
-    {id: 'formula', label: t('公式', 'Formula'), icon: <Braces/>, run: () => {if (editor) openMathEditor(editor);}},
+    {id: 'formula', label: t('公式', 'Formula'), icon: <Sigma/>, run: onInsertFormula ?? (() => {if (editor) openMathEditor(editor);})},
     {id: 'source', label: t('Markdown 与 HTML', 'Markdown and HTML'), icon: <FileCode2/>, run: openSource},
   ];
   const history: ToolbarAction[] = [
@@ -97,16 +102,17 @@ export function RichEditorToolbar({editor, language, onQuote, className = ''}: R
   const moreActions = [...formatting, ...blocks, ...insert, ...history, ...conversation];
   return <>
     <div className={`lesson-rich-toolbar ${className}`} role="toolbar" aria-label={t('文字工具栏', 'Text toolbar')}>
-      <GameSelect value={state?.heading ?? 'paragraph'} options={[{value: 'paragraph', label: t('正文', 'Text')}, {value: '1', label: t('标题 1', 'Heading 1')}, {value: '2', label: t('标题 2', 'Heading 2')}, {value: '3', label: t('标题 3', 'Heading 3')}]}
+      <GameSelect value={state?.heading ?? 'paragraph'} valueLabel={language === 'en' && state && state.heading !== 'paragraph' ? 'H' + state.heading : undefined}
+        options={[{value: 'paragraph', label: t('正文', 'Text')}, {value: '1', label: t('标题 1', 'Heading 1')}, {value: '2', label: t('标题 2', 'Heading 2')}, {value: '3', label: t('标题 3', 'Heading 3')}]}
         disabled={disabled} aria-label={t('段落格式', 'Paragraph format')} className="lesson-rich-heading" onChange={value => {if (value === 'paragraph') editor?.chain().focus().setParagraph().run(); else editor?.chain().focus().setHeading({level: Number(value) as 1 | 2 | 3}).run();}}/>
       <span className="lesson-rich-tool-group lesson-rich-formatting">{formatting.map(tool)}</span>
       <span className="lesson-rich-tool-group lesson-rich-overflowable">{blocks.map(tool)}</span>
-      <span className="lesson-rich-tool-group lesson-rich-overflowable">{insert.map(tool)}</span>
+      <span className="lesson-rich-tool-group lesson-rich-overflowable lesson-rich-insert">{insert.map(tool)}</span>
       <span className="lesson-rich-tool-group lesson-rich-overflowable">{history.map(tool)}</span>
       {onQuote && <span className="lesson-rich-conversation lesson-rich-overflowable">{conversation.map(tool)}</span>}
-      <GameSelect className="lesson-rich-more" disabled={disabled} value="" valueLabel={t('更多', 'More')} aria-label={t('更多文字工具', 'More text tools')}
-        options={moreActions.map(action => ({value: action.id, label: action.label + (action.active ? t('（已应用）', ' (active)') : ''), disabled: action.unavailable}))}
-        onChange={value => {const action = moreActions.find(item => item.id === value); if (!disabled && !action?.unavailable) action?.run();}}/>
+      <GameSelect className="lesson-rich-more" disabled={disabled && !onInsertFormula && !onInsertCode} value="" valueLabel={t('更多', 'More')} aria-label={t('更多文字工具', 'More text tools')}
+        options={moreActions.map(action => ({value: action.id, label: action.label + (action.active ? t('（已应用）', ' (active)') : ''), disabled: unavailable(action)}))}
+        onChange={value => {const action = moreActions.find(item => item.id === value); if (action && !unavailable(action)) action.run();}}/>
     </div>
     {source && <Modal title={t('编辑源码', 'Edit source')} closeLabel={t('关闭', 'Close')} className="lesson-rich-dialog" explicitClose onClose={() => setSource(null)}>
       <GameSelect value={source.format} aria-label={t('内容格式', 'Content format')} options={[{value: 'markdown', label: 'Markdown'}, {value: 'html', label: 'HTML'}]} onChange={format => {

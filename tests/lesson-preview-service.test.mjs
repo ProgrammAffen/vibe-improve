@@ -63,6 +63,34 @@ test('lesson previews send only resource identity for saved web and local materi
 
   nativePreviews[1].response.url = 'https://example.com/guide.pdf';
   await assert.rejects(lessonService.preview(identity, pdf), /LESSON_PREVIEW_UNAVAILABLE/);
+  const updated = {...pdf, id: '44444444-4444-4444-8444-444444444444',
+    version: '55555555-5555-4555-8555-555555555555', format: 'document', name: 'package-lock.json'};
+  globalThis.window.vibeNative.projects.request = async (action,payload)=>{
+    assert.equal(action,'lesson.refreshResource');
+    assert.deepEqual(payload,{...identity,ref:{id:pdf.id,version:pdf.version}});
+    return updated;
+  };
+  assert.deepEqual(await lessonService.refreshResource(identity,pdf),updated);
+  globalThis.window.vibeNative.projects.request=async()=>({...updated,removed:true});
+  await assert.rejects(lessonService.refreshResource(identity,pdf),/LESSON_RESOURCE_UNAVAILABLE/);
+  globalThis.window.vibeNative.projects.request=async()=>{throw Error('LESSON_RESOURCE_MISSING');};
+  await assert.rejects(lessonService.preview(identity,pdf),/LESSON_RESOURCE_MISSING/);
+  await assert.rejects(lessonService.refreshResource(identity,pdf),/LESSON_RESOURCE_MISSING/);
+});
+
+test('file missing receives distinct bilingual guidance while other failures are not mislabeled', async () => {
+  const {outputFiles}=await build({entryPoints:['apps/local-ui/src/resources/service.ts'],
+    bundle:true,platform:'node',format:'esm',write:false});
+  const {resourceMessage,isResourceMissing}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+  for (const code of ['RESOURCE_MISSING','LESSON_RESOURCE_MISSING']) {
+    assert.equal(isResourceMissing(Error(code)),true);
+    assert.match(resourceMessage(Error(code),'zh-CN'),/原文件已丢失.*原路径.*重新添加资料/);
+    assert.match(resourceMessage(Error(code),'en'),/missing from its saved location/);
+  }
+  for(const code of ['RESOURCE_UNAVAILABLE','LESSON_RESOURCE_CHANGED','RESOURCE_STORAGE','RESOURCE_INVALID','LESSON_PREVIEW_UNAVAILABLE']) {
+    assert.equal(isResourceMissing(Error(code)),false);
+    assert.doesNotMatch(resourceMessage(Error(code),'zh-CN'),/原文件已丢失/);
+  }
 });
 
 test('opening an original web link prevents in-app navigation and requests the default browser', async () => {

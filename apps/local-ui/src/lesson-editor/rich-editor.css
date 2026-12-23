@@ -49,8 +49,8 @@
 .lesson-rich-tool {display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 7px; border: 0; border-radius: 4px; background: transparent; color: inherit; outline: none !important; cursor: pointer;}
 .lesson-rich-tool svg {width: 19px; height: 19px; stroke-width: 2;}
 .lesson-rich-tool[aria-pressed="true"] {color: #405535; background: #d5d6ae;}
-.lesson-rich-tool:not(:disabled):hover, .lesson-rich-tool:not(:disabled):focus-visible {background: #736040; color: #fffaf0;}
-.lesson-rich-tool:focus-visible {box-shadow: inset 0 0 0 2px #fffaf0;}
+.lesson-rich-tool:not(:disabled):is(:hover, :focus-visible) {background: var(--nb-soft, var(--button-warm-hover)); color: var(--nb-green-dark, #44321f);}
+.lesson-rich-tool:focus-visible {box-shadow: inset 0 0 0 2px currentColor;}
 .lesson-rich-tool:disabled {opacity: .32; cursor: default;}
 .lesson-rich-math {display: inline-block; max-width: 100%; vertical-align: baseline; border-radius: 4px; padding: 0 3px; outline: none !important;}
 .lesson-rich-math[role="button"] {cursor: pointer;}
