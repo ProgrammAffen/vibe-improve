@@ -11,6 +11,10 @@
 .planning-model-feedback svg{width:16px;height:16px}
 .planning-stage--intake .planning-agent-settings{gap:clamp(8px,.95cqw,16px);font-size:.85em}
 .planning-stage--intake .planning-agent-settings .planning-dropdown-trigger{min-height:44px}
-.route-editor-assistant>header .planning-dropdown{font-size:.82em}
-.route-editor-footer .planning-dropdown{font-size:.85em}
+.route-editor-assistant>header .planning-dropdown{font-size:max(13px,.82em);max-width:100%;margin-inline-start:auto}
+@container (max-width:1120px){
+ .route-editor-assistant>header .planning-dropdown{flex:1 0 auto}
+ .route-editor-assistant .planning-model-controls{font-size:12px;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);gap:6px}
+ .route-editor-assistant .planning-model-controls .game-select-trigger{padding-inline:9px;gap:.3em}
+}
 @media(max-width:520px){.planning-agent-settings{grid-template-columns:minmax(0,1fr)}}

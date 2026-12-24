@@ -3,6 +3,7 @@ import JavaScriptCore
 import CryptoKit
 
 enum PlanningError:String,Error {
+    case materialInvalid="PLANNING_MATERIAL_INVALID", materialLimit="PLANNING_MATERIAL_LIMIT"
     case generationInvalid="PLANNING_GENERATION_INVALID", generationStale="PLANNING_GENERATION_STALE", generationExists="PLANNING_GENERATION_EXISTS"
     case invalid="PLANNING_INVALID", large="PLANNING_TOO_LARGE", conflict="PLANNING_CONFLICT", busy="PLANNING_BUSY"
     case incomplete="PLANNING_INCOMPLETE", evidence="PLANNING_EVIDENCE_INVALID", response="PLANNING_RESPONSE_INVALID", replace="PLANNING_REPLACE_REQUIRED"
@@ -11,6 +12,11 @@ enum PlanningError:String,Error {
 }
 
 final class PlanningStore {
+    typealias MaterialRows = [[String:String]]
+    // A nil writer requests a dry run. Otherwise the library calls the writer
+    // while holding its lock, rolling back its own changes if the write fails.
+    typealias MaterialTransaction = (String, String, MaterialRows, MaterialRows, (() throws -> Void)?) throws -> MaterialRows
+    private let editorMaterials: MaterialTransaction
     enum LearningChange {
         case start(String)
         case complete(String)
@@ -37,7 +43,10 @@ final class PlanningStore {
     private let lock=NSRecursiveLock()
     private var seenProjects=Set<String>()
     private let maximumBytes=8_388_608
-    init(runtime:RuntimeDirectory,validatorURL:URL?=nil,workspace:@escaping(String)throws->URL)throws{
+    init(runtime:RuntimeDirectory,validatorURL:URL?=nil,
+         editorMaterials:@escaping MaterialTransaction = {_,_,_,_,_ in throw PlanningError.materialInvalid},
+         workspace:@escaping(String)throws->URL)throws{
+        self.editorMaterials=editorMaterials
         projectFiles = try runtime.child("projects")
         files = try projectFiles.child("planning")
         self.validatorURL=validatorURL ?? Bundle.main.resourceURL!.appendingPathComponent("PlanningValidation/planning.js")
@@ -65,9 +74,12 @@ final class PlanningStore {
         guard let state=try? JSONSerialization.jsonObject(with:data) as? [String:Any],state["projectId"] as? String==id else{throw PlanningError.storage}
         return try call("validatePlanning",[state])
     }
-    private func write(_ id:String,_ state:[String:Any])throws{
+    private func encoded(_ state:[String:Any])throws->Data{
         let validated=try call("validatePlanning",[state]),data=try JSONSerialization.data(withJSONObject:validated,options:.sortedKeys)
-        guard data.count<=maximumBytes else{throw PlanningError.large};try files.write(id+".json",data:data)
+        guard data.count<=maximumBytes else{throw PlanningError.large};return data
+    }
+    private func write(_ id:String,_ state:[String:Any])throws{
+        try files.write(id+".json",data:encoded(state))
     }
     private func initialized(_ id:String)throws->[String:Any]?{
         var state=try raw(id)
@@ -207,6 +219,21 @@ final class PlanningStore {
             let state=try call("createPlanning",args);try write(projectID,state);return state
         }
     }
+    static func materialLinks(_ state:[String:Any], routeID:String) -> MaterialRows {
+        let sets = state["routeMaterials"] as? [[String:Any]] ?? []
+        return sets.first { $0["routeId"] as? String == routeID }?["links"] as? MaterialRows ?? []
+    }
+    private func protectMaterials(_ projectID:String, route:[String:Any], edits:MaterialRows)throws {
+        guard let routeID=route["id"] as? String, let chapters=route["chapters"] as? [[String:Any]] else { throw PlanningError.conflict }
+        let location=try learningLocation(projectID,routeID)
+        let studied=try readProgress(location.directory,location.name,routeID:routeID).studiedNodeIds
+        if studied.isEmpty { return }
+        for edit in edits {
+            guard let target=edit["targetId"] else { throw PlanningError.conflict }
+            let affected = edit["kind"] == "lesson" ? [target] : (chapters.first(where: { $0["id"] as? String == target })?["nodes"] as? [[String:Any]] ?? []).compactMap { $0["id"] as? String }
+            if affected.contains(where:studied.contains) { throw PlanningError.studiedLessonLocked }
+        }
+    }
     private func mutate(_ id:String,_ name:String,_ arguments:[Any],beforeCommit:(()throws->Void)?=nil)throws->[String:Any]{
         try synchronized(id) {
             guard let current = try initialized(id) else { throw PlanningError.invalid }
@@ -222,21 +249,36 @@ final class PlanningStore {
                 candidate = next["routeDraft"] as? [String: Any]
             }
             try protectStudiedLessons(id, previous: previous, next: candidate)
+            let change: [String:Any]?
+            switch name {
+            case "applyEdit": change=arguments.first as? [String:Any]
+            case "applyProposal": change=current["proposal"] as? [String:Any]
+            case "undoEditor","redoEditor":
+                let history=current["history"] as? [String:Any]
+                change=(history?[name=="undoEditor" ? "past":"future"] as? [[String:Any]])?.last
+            default: change=nil
+            }
+            if let edits=change?["materialEdits"] as? MaterialRows, !edits.isEmpty,
+               let previous, let routeID=previous["id"] as? String {
+                try protectMaterials(id, route:previous, edits:edits)
+                if name != "applyEdit" {
+                    let bytes=try encoded(next)
+                    _ = try editorMaterials(id,routeID,edits,Self.materialLinks(current,routeID:routeID)) { [files] in
+                        try files.write(id+".json",data:bytes)
+                    }
+                    return next
+                }
+            }
             try beforeCommit?()
             try write(id, next)
             return next
         }
     }
     func appendUser(projectID:String,text:String,messageID:String,requestID:String,expectedRevision:Int,target:[String:Any]?=nil,
-                    mentions:[[String:Any]]?=nil,attachments:[[String:String]]?=nil)throws->[String:Any]{
+                    mentions:[[String:Any]]?=nil,attachments:[[String:String]]?=nil,selection:[String:String]?=nil)throws->[String:Any]{
         var args:[Any]=[text,messageID,requestID,expectedRevision]
-        if let attachments {
-            args += [ISO8601DateFormatter().string(from:Date()),target.map{$0 as Any} ?? NSNull(),mentions.map{$0 as Any} ?? NSNull(),attachments]
-        } else if let mentions {
-            args += [ISO8601DateFormatter().string(from:Date()),target.map{$0 as Any} ?? NSNull(),mentions]
-        } else if let target {
-            args += [ISO8601DateFormatter().string(from:Date()),target]
-        }
+        args += [ISO8601DateFormatter().string(from:Date()),target.map{$0 as Any} ?? NSNull(),
+                 mentions.map{$0 as Any} ?? NSNull(),attachments.map{$0 as Any} ?? NSNull(),selection.map{$0 as Any} ?? NSNull()]
         return try mutate(projectID,"appendUser",args)
     }
     func beginInterviewPrefill(projectID:String,requestID:String,expectedRevision:Int)throws->[String:Any]{try mutate(projectID,"beginInterviewPrefill",[requestID,expectedRevision])}
@@ -258,15 +300,30 @@ final class PlanningStore {
     func applyGenerated(projectID:String,route:[String:Any],requestID:String,baseRevision:Int,revisedLessons:[String]=[],renamedLessons:[String]=[],materialLinks:[[String:String]] = [])throws->[String:Any]{try mutate(projectID,"applyGenerated",[route,requestID,baseRevision,revisedLessons,renamedLessons,materialLinks])}
     func setRouteMaterial(projectID: String, routeID: String, link: [String: String], add: Bool, expectedRevision: Int) throws -> [String: Any] {
         try mutate(projectID, "setRouteMaterial", [routeID, link, add, expectedRevision], beforeCommit: {
-            guard let state = try self.raw(projectID), let route = state["routeDraft"] as? [String: Any],
-                  let chapters = route["chapters"] as? [[String: Any]], let target = link["targetId"] else { throw PlanningError.conflict }
-            let location = try self.learningLocation(projectID, routeID)
-            let studied = try self.readProgress(location.directory, location.name, routeID: routeID).studiedNodeIds
-            let affected = link["kind"] == "lesson" ? [target] : (chapters.first(where: { $0["id"] as? String == target })?["nodes"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
-            if affected.contains(where: studied.contains) { throw PlanningError.studiedLessonLocked }
+            guard let route=try self.raw(projectID)?["routeDraft"] as? [String:Any] else { throw PlanningError.conflict }
+            try self.protectMaterials(projectID,route:route,edits:[link])
         })
     }
-    func applyEdit(projectID:String,result:[String:Any],requestID:String,baseRevision:Int)throws->[String:Any]{try mutate(projectID,"applyEdit",[result,requestID,baseRevision])}
+    func applyEdit(projectID:String,result:[String:Any],requestID:String,baseRevision:Int,
+                   catalog:[[String:Any]] = [])throws->[String:Any]{
+        var resolved=result
+        if let edits=result["materialEdits"] as? MaterialRows, !edits.isEmpty {
+            guard edits.count <= 64, let state=try read(projectID:projectID),
+                  let pending=state["pending"] as? [String:Any], pending["id"] as? String==requestID,
+                  state["revision"] as? Int==baseRevision,
+                  let routeID=(state["routeDraft"] as? [String:Any])?["id"] as? String else { throw PlanningError.conflict }
+            let last=(state["messages"] as? [[String:Any]])?.last
+            let attachments=Set((last?["attachments"] as? MaterialRows ?? []).compactMap { $0["id"] })
+            for edit in edits {
+                if let file=edit["attachmentId"], !attachments.contains(file) { throw PlanningError.materialInvalid }
+                if let ref=edit["id"], !catalog.contains(where: { $0["id"] as? String==ref && $0["version"] as? String==edit["version"] }) {
+                    throw PlanningError.materialInvalid
+                }
+            }
+            resolved["materialEdits"]=try editorMaterials(projectID,routeID,edits,Self.materialLinks(state,routeID:routeID),nil)
+        }
+        return try mutate(projectID,"applyEdit",[resolved,requestID,baseRevision])
+    }
     func agentRouteDiagnostics(projectID:String,route:Any)throws->[String:Any]{try synchronized(projectID){guard let state=try initialized(projectID) else{throw PlanningError.invalid};return try call("agentRouteDiagnostics",[state,route])}}
     func agentInterviewDiagnostics(projectID:String,result:[String:Any])throws->[String:Any]{try synchronized(projectID){guard let state=try initialized(projectID) else{throw PlanningError.invalid};return try call("agentInterviewDiagnostics",[state,result])}}
     func cancel(projectID:String,requestID:String,expectedRevision:Int)throws->[String:Any]{try mutate(projectID,"cancelPlanningRequest",[requestID,expectedRevision])}

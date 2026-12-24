@@ -17,12 +17,12 @@ const ASSET=import.meta.env.BASE_URL+'assets/images/';
 type SurfaceProps={language:Language;source:'create'|'import';ai:boolean;canUseAI:boolean;busy?:boolean;error?:string;draftTitle?:string;onRetry?:()=>void;onSource:(source:'create'|'import')=>void;onAI:(value:boolean)=>void;onPrevious:()=>void;onHome:()=>void;onNext:()=>void;onPreview:()=>void;onDelete?:()=>void};
 export function RouteSourceSurface({language,source,ai,canUseAI,busy=false,error='',draftTitle,onRetry,onSource,onAI,onPrevious,onHome,onNext,onPreview,onDelete}:SurfaceProps){
   const t=(zh:string,en:string)=>translate(language,zh,en);
-  const switchId=useId();
+  const switchId=useId(),planningLabel=t('AI 规划路线','AI route planning');
   return <section className="route-page"><div className="route-stage">
     <img className="route-world" src={ASSET+'route-grassland-map-reader-v1.png'} alt="" draggable={false}/>
     <BackHomeButton language={language} className="route-home" onClick={onHome}/>
     <h1 className="route-source-title">{t('选择路线','Choose a route')}</h1>
-    <div className="route-ai-control"><GameButtonArt variant="secondary"/><label htmlFor={switchId}>{t('AI 辅助','AI assistance')}</label><GameToggle id={switchId} label={t('AI 辅助','AI assistance')} checked={ai&&canUseAI} disabled={!canUseAI||busy} onChange={onAI}/></div>
+    <div className="route-ai-control"><GameButtonArt variant="secondary"/><label htmlFor={switchId}>{planningLabel}</label><GameToggle id={switchId} label={planningLabel} checked={ai&&canUseAI} disabled={!canUseAI||busy} onChange={onAI}/></div>
     {(['create','import'] as const).map(kind=><button key={kind} type="button" className={`route-stone route-stone--${kind} ${source===kind?'is-selected':''}`} aria-pressed={source===kind} disabled={busy} onClick={()=>onSource(kind)}>
       <span className="route-stone-art"><img src={ASSET+(kind==='create'?'route-stone-create-v1.png':'route-stone-import-v1.png')} alt="" draggable={false}/></span>
       <span className="route-stone-label">{kind==='create'?t('创建路线','Create route'):t('导入路线','Import route')}</span>

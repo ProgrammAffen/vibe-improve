@@ -114,7 +114,7 @@ export function isResourceMissing(cause: unknown): boolean {
   return /\b(?:LESSON_)?RESOURCE_MISSING\b/.test(String(cause));
 }
 
-export function useResourceList(projectId: string, scope?: ResourceScope) {
+export function useResourceList(projectId: string, scope?: ResourceScope, revision?: number) {
   const enabled = hasDesktopResources();
   const [items, setItems] = useState<ResourceItem[]>([]);
   const [limits, setLimits] = useState<ResourceLimits>();
@@ -140,7 +140,7 @@ export function useResourceList(projectId: string, scope?: ResourceScope) {
     setError(undefined);
     if (enabled) void refresh().catch(() => {});
     return () => {reading.current += 1;};
-  }, [enabled, refresh]);
+  }, [enabled, refresh, revision]);
   useEffect(() => {
     if (!enabled) return;
     let current = true;

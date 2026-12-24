@@ -1,5 +1,5 @@
 {
-  "version": "planning.36",
+  "version": "planning.37",
   "generationCheckpointVersion": "planning.12",
   "base": [
     "00-core.md"

@@ -142,8 +142,8 @@ export function ResourcePicker({projectId, language, bindings, busy, onAdd, onCl
   </Modal>;
 }
 
-export function LessonBackpack({projectId, scope, chapterId, language, provided, editor = false, disabled = false, beforeAdd, onRemove}: {
-  projectId: string; scope: ResourceScope; chapterId: string; language: Language;
+export function LessonBackpack({projectId, scope, chapterId, language, provided, editor = false, disabled = false, beforeAdd, onRemove, revision}: {
+  projectId: string; scope: ResourceScope; chapterId: string; language: Language; revision?: number;
   provided?: ResourceAttachment[]; editor?: boolean; disabled?: boolean;
   beforeAdd?: () => Promise<boolean>; onRemove?: (link: MaterialLink) => void;
 }) {
@@ -151,7 +151,7 @@ export function LessonBackpack({projectId, scope, chapterId, language, provided,
   const [picker, setPicker] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState('');
-  const list = useResourceList(projectId, scope);
+  const list = useResourceList(projectId, scope, revision);
   const data = useResourceBindings(projectId, provided ? undefined : scope.routeId);
   if (!list.enabled) return null;
   const links = data?.links.filter(link => (link.kind === 'lesson' && link.targetId === scope.nodeId) ||

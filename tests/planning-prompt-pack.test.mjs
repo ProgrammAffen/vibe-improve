@@ -246,8 +246,24 @@ function canonicalParityCases(pack){
     add(task+'-empty-reply',task,value=>{value.reply=''});
     if(task==='edit'){
       add('edit-array-route',task,value=>{value.route=[]});
-      add('edit-missing-route',task,value=>{delete value.route});
+      add('edit-reply-only',task,value=>{delete value.route},true);
       add('edit-ordinary-null-route',task,value=>{value.route=null},true);
+      const sample=pack.examples.find(example=>example.name==='edit-resources');
+      const [remove,resource,file,link]=sample.response.materialEdits;
+      const draft=clone(sample.input.routeDraft);
+      draft.title='';draft.chapters[0].stageGoal='';draft.chapters[0].nodes[0].objectives=[];
+      add('edit-partial-draft',task,value=>{value.route=draft;value.materialEdits=[resource]},true);
+      add('edit-blank-draft',task,value=>{value.route={...draft,chapters:[]}},true);
+      add('edit-missing-required-fields',task,value=>{value.route={...draft,chapters:[{id:'tables'}]}});
+      add('edit-segment-removal',task,value=>{value.materialEdits=[{...remove,segmentId:'s2'}]},true);
+      for(const [name,edits] of Object.entries({
+        empty:[],duplicate:[link,link],excess:Array.from({length:65},(_,i)=>({...link,targetId:'lesson'+i})),
+        missingVersion:[{action:'add',kind:'lesson',targetId:'csv',id:resource.id}],mixedSources:[{...link,id:resource.id}],
+        stackSources:[{...link,attachmentId:file.attachmentId}],localPath:[{...file,path:'/private/not-allowed'}],
+        unknown:[{...resource,origin:'editor'}],segment:[{...resource,segmentId:'s0'}],rawSegment:[{...file,segmentId:'s1'}],
+        action:[{...resource,action:'delete'}],badID:[{...file,attachmentId:'local-name'}],
+        removeFile:[{...file,action:'remove'}],removeLink:[{...link,action:'remove'}],url:[{...link,url:'file:///not-allowed'}]
+      }))add('edit-reject-'+name,task,value=>{value.materialEdits=clone(edits)});
       continue;
     }
     add(task+'-unknown-status',task,value=>{value.status='success'});

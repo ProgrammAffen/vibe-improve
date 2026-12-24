@@ -50,9 +50,23 @@ test('learning workbench keeps both panes visible at every width, with fixed com
   assert.match(notebook, /aria-orientation=\{stacked\?'horizontal':'vertical'\}/);
   assert.match(theme, /@media\(max-width:579px\)\s*\{[\s\S]*?grid-template-rows:\s*minmax\(0,1fr\)\s+(?:[1-9]\d*px|var\(--[\w-]+\))\s+minmax\(min\(260px,60%\),var\(--nb-chat-height,44%\)\)/);
   assert.match(theme, /\.notebook-composer\s*\{[^}]*height:var\(--nb-composer-height\);min-height:var\(--nb-composer-height\);max-height:var\(--nb-composer-height\)/);
-  const composerFocus = [...theme.matchAll(/\.notebook-composer:focus-within\s*\{([^}]+)\}/g)].at(-1)?.[1];
-  assert.match(composerFocus, /box-shadow:\s*inset 0 0 0 [1-9]px var\(--nb-green\)/);
+  const composer = [...theme.matchAll(/\.notebook-composer(?::focus-within)?\s*\{([^}]+)\}/g)].map(rule => rule[1]).join('\n');
+  assert.match(composer, /border:var\(--nb-input-border\) solid var\(--nb-rim\)/);
+  assert.doesNotMatch(composer, /box-shadow:|outline:|--nb-rim-gradient|--nb-facet-bevel/);
+  assert.match(theme, /\.notebook-composer:focus-within\s*\{\s*border-color:var\(--nb-green\);?\s*\}/);
   assert.match(theme, /\.notebook-note-main-title:focus-visible\s*\{[^}]*var\(--nb-green\)/);
+});
+
+test('chat tabs, messages and composer share the assistant edges independently of the log scrollbar', async () => {
+  const css = await src('components/lesson-desk.css');
+  assert.match(css, /\.notebook-chat\s*\{[^}]*container:workbench-assistant \/ inline-size/);
+  for (const selector of ['notebook-chat-tabs', 'notebook-composer'])
+    assert.match(css, new RegExp('\\.'+selector+'\\s*\\{[^}]*margin:[^;]*var\\(--nb-chat-gutter\\)'));
+  assert.match(css, /\.notebook-chat-scroll\[role="log"\]\s*\{[^}]*padding-inline:var\(--nb-chat-gutter\) 0/);
+  assert.match(css, /\.notebook-chat-content\s*\{[^}]*inline-size:calc\(100cqi - 2 \* var\(--nb-chat-gutter\)\)/);
+  assert.doesNotMatch(css, /\.notebook-chat-message(?:\.is-(?:assistant|user))?\s*\{[^}]*(?:padding|margin)-inline-start:/);
+  assert.match(css, /\.notebook-chat-message\s*\{[^}]*padding:[^;]*var\(--nb-chat-inset\)/);
+  assert.match(css, /\.notebook-composer\s*\{[^}]*padding:[^;]*var\(--nb-chat-inset\)/);
 });
 
 test('workbench uses the shared selector for insertion and material actions and a continuous paper surface',async()=>{
@@ -191,6 +205,31 @@ test('editable paper uses compact line height, paragraph and list spacing and re
   assert.match(theme, /--nb-gutter:clamp\(14px,2\.1vw,32px\)/);
   assert.match(theme, /@media\(max-width:980px\)\{[^\n]*--nb-gutter:16px/);
   assert.match(theme, /--nb-gutter:10px/);
+});
+
+test('lesson titles, buttons and tabs share the app font across languages', async () => {
+  const app = await src('styles.css');
+  const theme = await src('components/lesson-desk.css');
+  const formula = await src('lesson-editor/formula-dialog.css');
+  assert.match(app, /@font-face\{font-family:VibeHeiti;src:url\('\/assets\/fonts\/SourceHanSansCN-Bold\.otf'\)/);
+  assert.match(app, /:root\{[^}]*--app-ui-font:VibeHeiti,[^}]*font-family:var\(--app-ui-font\)/);
+  for (const selector of ['.notebook-heading h1', '.notebook-chat-heading .notebook-assistant-title',
+    '.notebook-chat-tabs>button', '.notebook-heading .notebook-section-medallion', '.notebook-goals-dialog h2']) {
+    assert.ok(theme.split('}').some(rule => rule.includes(selector) && rule.includes('var(--app-ui-font)')), selector);
+  }
+  assert.match(theme, /\.notebook-page :is\(button,[^}]*\.notebook-header[^}]*font-family:var\(--app-ui-font\)/);
+  assert.match(formula, /\.lesson-formula h2\s*\{[^}]*var\(--app-ui-font\)/);
+  assert.doesNotMatch(theme + formula, /--nb-display-font|Songti SC|STSong/);
+});
+
+test('compact lesson headers reserve room for the lesson title and keep its full text available', async () => {
+  const theme = await src('components/lesson-desk.css');
+  const ui = await src('components/NotebookLesson.tsx');
+  assert.match(ui, /<h1 title=\{node\.title\}>\{node\.title\}<\/h1>/);
+  assert.match(theme, /\.notebook-heading h1\s*\{[^}]*text-overflow:ellipsis/);
+  assert.match(theme, /@media\(max-width:980px\)\s*\{\s*\.notebook-chapter-path\s*\{display:none/);
+  assert.match(theme, /@media\(max-width:480px\)\s*\{[\s\S]*?\.notebook-save-state > span\s*\{[^}]*clip-path:inset\(50%\)/);
+  assert.match(theme, /@container workbench-assistant [^{]+\{\s*\.notebook-chat-heading \.notebook-assistant-title\s*\{[^}]*cqi/);
 });
 
 test('the learning document uses locally bundled Sarasa UI SC only for prose', async () => {

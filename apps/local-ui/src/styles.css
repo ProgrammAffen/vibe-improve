@@ -1,6 +1,6 @@
 @import "./scrollbars.css";
 @font-face{font-family:VibeHeiti;src:url('/assets/fonts/SourceHanSansCN-Bold.otf') format('opentype');font-weight:700;font-style:normal;font-display:swap}
-:root{font-family:VibeHeiti,'PingFang SC','Microsoft YaHei',sans-serif;font-weight:700;color:#382e23;background:#000;font-synthesis:none;font-size:16px;--cream:#f1e4c7;--ink:#382e23;--green:#536744}
+:root{--app-ui-font:VibeHeiti,'PingFang SC','Microsoft YaHei',sans-serif;font-family:var(--app-ui-font);font-weight:700;color:#382e23;background:#000;font-synthesis:none;font-size:16px;--cream:#f1e4c7;--ink:#382e23;--green:#536744}
 :where(:focus){outline:none}
 :where(a,button,summary):where(:focus-visible){text-decoration:underline;text-underline-offset:.2em}
 :where(input[type="checkbox"]):focus-visible{filter:brightness(.78)}

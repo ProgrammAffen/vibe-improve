@@ -216,7 +216,27 @@ export default function PlanningPage({language,project,entryMode='resume',onPrev
   return()=>{current=false};
  },[progressKey]);
  function accept(next:PlanningState){if(!mounted.current)return;setState(next);stateRef.current=next;setDraft(next.routeDraft??null);draftRef.current=next.routeDraft??null;setDirty(false);dirtyRef.current=false}
- async function load(){setBusy(true);setError('');try{const old=await planningService.read(project.id);if(entryMode==='resume'&&old)accept(old);else if(entryMode==='import'&&old){const imported=(await routeService.read(project.id)).routeDraft?.route;if(imported&&(!old.importedOriginal||!sameRoute(imported,old.importedOriginal))){accept(old);if(mounted.current)setImportReview(imported.title)}else accept(await planningService.enter(project.id,language,'import'))}else accept(await planningService.enter(project.id,language,entryMode==='resume'?'manual':entryMode))}catch(cause){if(mounted.current)setError(planningMessage(cause,language))}finally{if(mounted.current)setBusy(false)}}
+ const returnToIntake=useRef(entryMode==='ai');
+ async function load(){
+  setBusy(true);setError('');
+  try{
+   const old=await planningService.read(project.id);
+   if(entryMode==='resume'&&old){
+    if(old.step==='intake'){returnToIntake.current=true;accept(old);return}
+    const preparation=await routeService.read(project.id);
+    returnToIntake.current=preparation.source==='create'&&preparation.aiAssisted;
+    // Older manual drafts could have an empty provider despite a saved project agent.
+    const restoreAgent=preparation.agentConfirmed&&!old.provider&&!old.pending&&old.agentChoice!=='manual';
+    accept(restoreAgent?await planningService.enter(project.id,language,'manual',old.revision):old);
+   }else if(entryMode==='import'&&old){
+    const imported=(await routeService.read(project.id)).routeDraft?.route;
+    if(imported&&(!old.importedOriginal||!sameRoute(imported,old.importedOriginal))){
+     accept(old);if(mounted.current)setImportReview(imported.title);
+    }else accept(await planningService.enter(project.id,language,'import'));
+   }else accept(await planningService.enter(project.id,language,entryMode==='resume'?'manual':entryMode));
+  }catch(cause){if(mounted.current)setError(planningMessage(cause,language))}
+  finally{if(mounted.current)setBusy(false)}
+ }
  useEffect(()=>{mounted.current=true;void load();return()=>{mounted.current=false;const job=currentJob.current;if(job)void planningService.cancel(project.id,job.id).catch(()=>{})}},[project.id,entryMode]);
  async function action(operation:()=>Promise<void|boolean>,conversation=false,preserveNotice=false):Promise<boolean>{
   if(acting.current)return false;
@@ -247,7 +267,7 @@ export default function PlanningPage({language,project,entryMode='resume',onPrev
   const stage=generationStage(job);
   setRouteGenerationStage(previous=>stage.phase==='prepare'&&previous.phase!=='prepare'?previous:stage);
  }
- async function ai(intent:PlanningIntent,text?:string,mentions?:PlanningMention[],target?:PlanningTarget,replaceExisting=false,generationMode:GenerationMode='new',selected:ResourceItem[]=[],files:PlanningAttachment[]=[]){
+ async function ai(intent:PlanningIntent,text?:string,mentions?:PlanningMention[],target?:PlanningTarget,replaceExisting=false,generationMode:GenerationMode='new',selected:ResourceItem[]=[],files:PlanningAttachment[]=[],selection?:PlanningTarget){
   const prefill=intent==='interview'&&text===undefined;
   return action(async()=>{
    let base=stateRef.current;
@@ -259,7 +279,7 @@ export default function PlanningPage({language,project,entryMode='resume',onPrev
    setWorking(true);setPartialReply(undefined);setPartialProviderId(base.provider);setActivity(undefined);
    if(prefillLabel)setWorkingLabel(prefillLabel);
    try{
-    let job=await planningService.begin(base,intent,text,mentions,target,replaceExisting,generationMode,selected.map(resourceRef),files);
+    let job=await planningService.begin(base,intent,text,mentions,target,replaceExisting,generationMode,selected.map(resourceRef),files,selection);
     if(!mounted.current){if(job.state==='pending')await planningService.cancel(project.id,job.id).catch(()=>null);return false}
     currentJob.current=job;captureGeneration(job);setWorkingLabel(label(job));if(!generationActive.current)setPartialReply(job.partialReply);setActivity(job.activity);
     const saved=await planningService.read(project.id).catch(()=>null);if(saved)accept(saved);
@@ -360,7 +380,7 @@ export default function PlanningPage({language,project,entryMode='resume',onPrev
  }
 
  function cancel(){const job=currentJob.current;if(job)void planningService.cancel(project.id,job.id).catch(cause=>{if(mounted.current)(generationActive.current?setGenerationError:setConversationError)(planningMessage(cause,language))})}
- function previous(){const current=stateRef.current;if(current?.step==='editor'&&current.provider&&!current.importedOriginal&&current.messages.some(message=>message.questionId)){void action(async()=>{let saved=stateRef.current;if(dirtyRef.current)saved=await save();if(saved)accept(await planningService.reopenIntake(saved))})}else leave(onPrevious)}
+ function previous(){const current=stateRef.current;if(returnToIntake.current&&current?.step==='editor'&&current.provider&&!current.importedOriginal&&current.messages.some(message=>message.questionId)){void action(async()=>{let saved=stateRef.current;if(dirtyRef.current)saved=await save();if(saved)accept(await planningService.reopenIntake(saved))})}else leave(onPrevious)}
  function leave(callback:()=>void){if(working)return;if(dirtyRef.current)void action(async()=>{await save();callback()});else callback()}
  async function confirm(){
   const saved=dirtyRef.current?await save():stateRef.current;
@@ -384,12 +404,12 @@ export default function PlanningPage({language,project,entryMode='resume',onPrev
  }
  const progress=generationOpen?generationProgress(state):null;
  const savedGeneration=progress&&draftChange==='removed'?{...progress,resumable:false}:progress;
- return <>{state.step==='editor'&&draft?<RouteEditorSurface language={language} state={state} route={draft} busy={busy} working={working} workingLabel={workingLabel} partialReply={partialReply} partialProviderId={partialProviderId} activity={activity} dirty={dirty} error={error} conversationError={conversationError} notice={notice} onOptions={updateOptions} onProvider={updateProvider} onRoute={setRoute} onSave={()=>void action(async()=>{await save();setNotice(translate(language,'草稿已保存','Draft saved'))})} onConfirm={()=>void action(confirm)} onSend={(text,mentions,target,files)=>ai('edit',text,mentions,target,false,'new',[],files)} onCancel={cancel} onApply={()=>void action(async()=>{if(stateRef.current)accept(await planningService.applyProposal(stateRef.current))})} onDiscard={()=>void action(async()=>{if(stateRef.current)accept(await planningService.discardProposal(stateRef.current))})} onUndo={()=>void action(async()=>{const current=dirtyRef.current?await save():stateRef.current;if(current)accept(await planningService.undo(current))})} onRedo={()=>void action(async()=>{if(stateRef.current)accept(await planningService.redo(stateRef.current))})} onRemoveImport={()=>void action(async()=>{const route=await routeService.read(project.id);setRemoveImport(route.revision)})} onPrevious={previous} onHome={()=>leave(onHome)}
+ return <>{state.step==='editor'&&draft?<RouteEditorSurface language={language} state={state} route={draft} busy={busy} working={working} workingLabel={workingLabel} partialReply={partialReply} partialProviderId={partialProviderId} activity={activity} dirty={dirty} error={error} conversationError={conversationError} notice={notice} onOptions={updateOptions} onProvider={updateProvider} onRoute={setRoute} onSave={()=>void action(async()=>{await save();setNotice(translate(language,'草稿已保存','Draft saved'))})} onConfirm={()=>void action(confirm)} onSend={(text,mentions,target,files,selection)=>ai('edit',text,mentions,target,false,'new',[],files,selection)} onCancel={cancel} onApply={()=>void action(async()=>{if(stateRef.current)accept(await planningService.applyProposal(stateRef.current))})} onDiscard={()=>void action(async()=>{if(stateRef.current)accept(await planningService.discardProposal(stateRef.current))})} onUndo={()=>void action(async()=>{const current=dirtyRef.current?await save():stateRef.current;if(current)accept(await planningService.undo(current))})} onRedo={()=>void action(async()=>{if(stateRef.current)accept(await planningService.redo(stateRef.current))})} onRemoveImport={()=>void action(async()=>{const route=await routeService.read(project.id);setRemoveImport(route.revision)})} onPrevious={previous} onHome={()=>leave(onHome)}
   studiedNodeIds={learningProgress ? studiedNodes(learningProgress) : undefined} learningRead={learningRead} onRetryLearning={()=>setProgressRetry(value=>value+1)}
   renderMaterials={resources.enabled?(target,locked)=>{
     const items=attachmentsFrom(linkedTo(target),[...resources.items,...(materialData?.items??[])]);
     const onRemove=locked?undefined:(link:MaterialLink)=>void updateMaterial(target,link,false,link.segmentId);
-    return target.kind==='lesson'?<LessonBackpack key={draft.id+'/'+target.targetId} projectId={project.id} language={language}
+    return target.kind==='lesson'?<LessonBackpack key={draft.id+'/'+target.targetId} revision={draft.revision} projectId={project.id} language={language}
       scope={{routeId:draft.id,nodeId:target.targetId}} chapterId={draft.chapters.find(chapter=>chapter.nodes.some(node=>node.id===target.targetId))?.id??''}
       provided={items} editor disabled={locked||busy} onRemove={onRemove}
       beforeAdd={()=>action(async()=>{if(dirtyRef.current)await save()})}/>

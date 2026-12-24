@@ -43,6 +43,93 @@ let library = try make()
 func ref(_ row: [String: Any]) -> ResourceSelection {
     ResourceSelection(id: row["id"] as! String, version: row["version"] as! String)
 }
+func testEditorMaterials(_ saved: ResourceSelection) throws {
+    typealias Edit = [String: String]
+    func edit(_ input: [Edit], projectID: String = project, links: [Edit] = [], commit: Bool = false,
+              write: (() throws -> Void)? = nil) throws -> [Edit] {
+        try library.editorMaterials(projectID, routeID: first.routeId, edits: input, links: links, commit: commit,
+                                    attachment: { _ in throw ResourceError.invalid }, afterCommit: write)
+    }
+    func catalog() throws -> [[String: Any]] { try library.editorCatalog(project, routeID: first.routeId) }
+    let rows = try catalog()
+    let row = rows.first { ref($0) == saved }!
+    check(Set(row.keys) == ["id", "version", "name", "status", "format", "segmentCount", "lessonIds"])
+    check(Set(row["lessonIds"] as! [String]) == [first.nodeId, second.nodeId])
+    check(try library.editorCatalog(project, routeID: "another").allSatisfy { ($0["lessonIds"] as! [String]).isEmpty })
+    let add = ["action": "add", "kind": "lesson", "targetId": first.nodeId, "id": saved.id, "version": saved.version]
+    check(try edit([add]).isEmpty) // A manually attached lesson file already covers the request.
+    check((try? edit([add], projectID: other)) == nil)
+    var excerpt = add
+    excerpt["segmentId"] = "s2"
+    check((try? edit([excerpt])) == nil)
+    excerpt["segmentId"] = "s1"
+    let segment = try edit([excerpt])[0]
+    check(segment["name"] == "notes.txt" && segment["segmentId"] == "s1")
+    var historical = segment
+    historical["name"] = saved.id
+    historical["origin"] = "ai"
+    check(try edit([historical], commit: true)[0]["name"] == "notes.txt")
+    var remove = add
+    remove["action"] = "remove"
+    let direct = try edit([remove])
+    check(direct.count == 1 && direct[0]["direct"] == "yes")
+    let pair = try edit([remove], links: [add])
+    check(pair.count == 2 && pair[0]["direct"] == nil && pair[1]["direct"] == "yes")
+    check(try library.list(project, scope: first).contains { ref($0) == saved })
+    let link = ["action":"add", "kind":"lesson", "targetId":"lesson_new", "url":"https://example.org/docs"]
+    for invalid in ["http://127.0.0.1/a", "file:///note.txt", "https://example.org:8080/path"] {
+        var candidate = link
+        candidate["url"] = invalid
+        check((try? edit([candidate])) == nil)
+    }
+    var chapter = link
+    chapter["kind"] = "chapter"
+    chapter["targetId"] = "chapter_new"
+    let proposed = try edit([link, link, chapter, remove])
+    check(proposed.count == 3 && ref(proposed[0]) == ref(proposed[1]))
+    check(try catalog().count == rows.count)
+    // A failed route write must leave neither a new item nor a detached lesson.
+    do {
+        _ = try edit(proposed, commit: true) { throw ResourceError.storage }
+        preconditionFailure("The route write failure was ignored")
+    } catch ResourceError.storage {}
+    check(try catalog().count == rows.count)
+    check(try library.list(project, scope: first).contains { ref($0) == saved })
+    let resolved = try edit(proposed, commit: true)
+    check(resolved == proposed)
+    let linked = try library.item(project, ref: ref(proposed[0]))
+    check(linked.status == .attachment && !linked.planning && linked.lessons.isEmpty && linked.segments.isEmpty)
+    check(try catalog().count == rows.count + 1)
+    check(try !library.list(project, scope: first).contains { ref($0) == saved })
+    check(try library.list(project, scope: second).contains { ref($0) == saved })
+    check((try? edit(direct, commit: true)) == nil)
+    var undo = direct[0]
+    undo["action"] = "add"
+    _ = try edit([undo], commit: true)
+    check(try library.list(project, scope: first).contains { ref($0) == saved })
+    var overflow = link
+    overflow["targetId"] = first.nodeId
+    do {
+        _ = try edit([overflow], projectID: other)
+        preconditionFailure("Editor ignored the existing 20 lesson links")
+    } catch ResourceError.limit {}
+    let local = base.appendingPathComponent("changing.txt")
+    try Data("Before".utf8).write(to: local)
+    let report = try library.addFiles(other, urls: [local], folder: false, scope: second)
+    let version = ref((report["selected"] as! [[String: Any]])[0])
+    var file = add
+    file["id"] = version.id
+    file["version"] = version.version
+    do {
+        _ = try edit([file], projectID: other)
+        preconditionFailure("Editor ignored the existing 40 lesson files")
+    } catch ResourceError.limit {}
+    file["targetId"] = "lesson_new"
+    let pending = try edit([file], projectID: other)
+    try Data("After a revision".utf8).write(to: local)
+    check((try? edit(pending, projectID: other, commit: true)) == nil)
+    check(calls.count == 1)
+}
 if phase == "initial" {
     let urls = ["notes.txt", "unreadable.pdf", "audio.wav", "video.mov"].map { base.appendingPathComponent($0) }
     for url in urls { try Data("Original content, deliberately not decoded.".utf8).write(to: url) }
@@ -182,6 +269,7 @@ if phase == "initial" {
     let overflow = try library.addExisting(other, ref: ref(try library.list(other, scope: first)[0]), scope: second)
     check(overflow["added"] as? Int == 1 && calls.count == 1)
     check(try library.list(other, scope: first).count == 60)
+    try testEditorMaterials(saved)
 } else {
     let secondRows = try library.list(project, scope: second)
     check(secondRows.count == 1)

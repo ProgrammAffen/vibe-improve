@@ -8,13 +8,30 @@ final class PlanningCoordinator {
     private var active:[String:Active]=[:]
     private let log:(String,String,[String:Any])->Void
     private let sources:(String,[[String:String]]) throws -> [[String:Any]]
+    private let catalog:(String,String) throws -> [[String:Any]]
     private let attachment:(String,String) throws -> PlanningChatAttachment
     init(store:PlanningStore,routes:RoutePreparationStore,agents:AgentManager,runner:PlanningAgentManager,
          sources:@escaping(String,[[String:String]]) throws -> [[String:Any]] = {_, refs in
              guard refs.isEmpty else { throw PlanningError.generationStale }; return []
-         },attachment:@escaping(String,String)throws->PlanningChatAttachment={_,_ in throw PlanningAgentError.attachment},
+         },catalog:@escaping(String,String)throws->[[String:Any]]={_,_ in []},
+         attachment:@escaping(String,String)throws->PlanningChatAttachment={_,_ in throw PlanningAgentError.attachment},
          log:@escaping(String,String,[String:Any])->Void={_,_,_ in}){
-        self.store=store;self.routes=routes;self.agents=agents;self.runner=runner;self.sources=sources;self.attachment=attachment;self.log=log
+        self.store=store;self.routes=routes;self.agents=agents;self.runner=runner;self.sources=sources;self.catalog=catalog;self.attachment=attachment;self.log=log
+    }
+    private func editorContext(_ id:String, state:[String:Any], selection:Any?) throws -> [String:Any] {
+        guard let route=state["routeDraft"] as? [String:Any], let routeID=route["id"] as? String else { throw PlanningError.invalid }
+        var fields:[String:Any]=[:]
+        if let selection {
+            // appendUser checks the stable IDs against the same revision as the message.
+            guard let target=selection as? [String:String] else { throw PlanningError.target }
+            fields["selection"]=target
+        }
+        let progress=try store.learningProgress(projectID:id,routeID:routeID,revision:revision(route["revision"]))
+        let studied=["startedNodeIds","completedNodeIds","masteredNodeIds"].flatMap { progress[$0] as? [String] ?? [] }
+        fields["studiedNodeIds"]=Set(studied).sorted()
+        fields["materialLinks"]=PlanningStore.materialLinks(state,routeID:routeID)
+        fields["materialCatalog"]=try catalog(id,routeID)
+        return fields
     }
     func cancelForResource(_ projectID:String,id:String){
         lock.lock();defer{lock.unlock()}
@@ -122,7 +139,8 @@ final class PlanningCoordinator {
             guard Set(value.keys)==["projectId","locale","mode"] || Set(value.keys)==["projectId","locale","mode","expectedRevision"],let locale=value["locale"] as? String,["zh-CN","en"].contains(locale),let mode=value["mode"] as? String,["ai","manual","import"].contains(mode) else{throw PlanningError.invalid}
             let routeState=try routes.read(projectID:id)
             guard routeState["agentConfirmed"] as? Bool==true else{throw PlanningError.incomplete}
-            let selected=mode=="manual" ? nil:try provider(id)
+            // Manual creation skips intake, but the editor can still use the project agent.
+            let selected=try provider(id)
             if mode=="ai",selected==nil{throw PlanningAgentError.unavailable}
             let imported=(routeState["routeDraft"] as? [String:Any])?["route"] as? [String:Any]
             if mode=="import",imported==nil{throw PlanningError.incomplete}
@@ -135,7 +153,7 @@ final class PlanningCoordinator {
             if mode != "ai",state["step"] as? String != "editor"{state=try store.openEditor(projectID:id,expectedRevision:try revision(state["revision"]))}
             return state
         case "planning.begin":
-            guard Set(value.keys).isSubset(of:["projectId","intent","expectedRevision","text","target","mentions","replaceExisting","generationMode","resourceSelection","attachmentIds"]),Set(["projectId","intent","expectedRevision"]).isSubset(of:Set(value.keys)),let intent=value["intent"] as? String,["interview","generate","edit","consistency"].contains(intent) else{throw PlanningError.invalid}
+            guard Set(value.keys).isSubset(of:["projectId","intent","expectedRevision","text","target","mentions","selection","replaceExisting","generationMode","resourceSelection","attachmentIds"]),Set(["projectId","intent","expectedRevision"]).isSubset(of:Set(value.keys)),let intent=value["intent"] as? String,["interview","generate","edit","consistency"].contains(intent),intent=="edit" || value["selection"]==nil else{throw PlanningError.invalid}
             if let mode=value["generationMode"]{guard intent=="generate",let mode=mode as? String,["new","resume","restart"].contains(mode) else{throw PlanningError.invalid}}
             if value["replaceExisting"] != nil{guard intent=="generate",value["replaceExisting"] is Bool else{throw PlanningError.invalid}}
             if value["target"] != nil{guard intent=="edit",value["target"] is [String:Any],value["mentions"]==nil else{throw PlanningError.target}}
@@ -143,6 +161,7 @@ final class PlanningCoordinator {
             let expected=try revision(value["expectedRevision"]),before=try current(id,expected)
             guard let selected=try provider(id),before["provider"] as? String==selected else{throw PlanningAgentError.unavailable}
             guard (intent=="edit" && before["step"] as? String=="editor") || (intent != "edit" && before["step"] as? String=="intake") else{throw PlanningError.invalid}
+            let editor = intent=="edit" ? try editorContext(id,state:before,selection:value["selection"]) : [:]
             let attachments: [PlanningChatAttachment]
             if let raw=value["attachmentIds"] {
                 guard ["interview","edit"].contains(intent),value["text"] is String,let ids=raw as? [String],
@@ -164,12 +183,12 @@ final class PlanningCoordinator {
                 guard let text=value["text"] as? String,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.utf8.count<=32_000 else{throw PlanningError.invalid}
                 state=try store.appendUser(projectID:id,text:text,messageID:UUID().uuidString.lowercased(),requestID:requestID,expectedRevision:expected,
                     target:value["target"] as? [String:Any],mentions:value["mentions"] as? [[String:Any]],
-                    attachments:attachments.isEmpty ? nil:attachments.map(\.reference))
+                    attachments:attachments.isEmpty ? nil:attachments.map(\.reference),selection:editor["selection"] as? [String:String])
             }
             guard let pending=state["pending"] as? [String:Any] else{throw PlanningError.invalid}
             let base=try revision(pending["baseRevision"])
             do{
-                var context=state
+                var context=state.merging(editor){_,value in value}
                 if !excerpts.isEmpty{context["materialSources"]=excerpts}
                 let job=try runner.begin(projectID:id,intent:intent,context:context,attachments:attachments,saveProgress:{[self] progress in
                     _ = try store.saveGenerationProgress(projectID:id,progress:progress,requestID:requestID,baseRevision:base)
@@ -192,7 +211,8 @@ final class PlanningCoordinator {
                             if !selection.isEmpty{_ = try sources(id,selection)}
                             applied=try store.applyGenerated(projectID:id,route:route,requestID:requestID,baseRevision:base,revisedLessons:result["revisedLessons"] as? [String] ?? [],renamedLessons:result["renamedLessons"] as? [String] ?? [],materialLinks:result["materialLinks"] as? [[String:String]] ?? [])
                         }
-                    default:applied=try store.applyEdit(projectID:id,result:result,requestID:requestID,baseRevision:base)
+                    default:applied=try store.applyEdit(projectID:id,result:result,requestID:requestID,baseRevision:base,
+                                                       catalog:editor["materialCatalog"] as? [[String:Any]] ?? [])
                     }}catch PlanningError.evidence{
                         let details=(try? store.agentInterviewDiagnostics(projectID:id,result:result)) ?? [:]
                         throw NSError(domain:"VibeImprove.PlanningEvidence",code:1,userInfo:details)

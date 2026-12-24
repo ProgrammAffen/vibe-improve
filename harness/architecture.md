@@ -78,7 +78,7 @@ macOS桌面应用管理的运行数据固定在`~/Library/Application Support/Vi
 
 ## 路线准备与导入
 
-`RoutePreparationStore.swift` 管理 `projects/route-preparation/<projectId>.json`，记录已确认的智能体步骤、路线来源、AI辅助开关与路线草稿，契约见 [route-preparation](../contracts/route-preparation.schema.json)。写入检查项目目录授权及版本，使用原子提交；浏览器预览使用独立 IndexedDB。已确认智能体的项目重开进入路线来源，有导入草稿时恢复预览；未确认时进入智能体选择。
+`RoutePreparationStore.swift` 管理 `projects/route-preparation/<projectId>.json`，记录已确认的智能体步骤、路线来源、“AI 规划路线”开关（`aiAssisted`）与路线草稿，契约见 [route-preparation](../contracts/route-preparation.schema.json)。写入检查项目目录授权及版本，使用原子提交；浏览器预览使用独立 IndexedDB。已确认智能体的项目重开进入路线来源，有导入草稿时恢复预览；未确认时进入智能体选择。
 
 `PlanningStore.swift`在固定运行目录`projects/planning/<projectId>.json`原子保存规划状态，单项目上限8MiB，使用运行目录锁；只校验用户项目目录，不写学习文件。`PlanningValidation/planning.js`由同一纯领域模块打包给JavaScriptCore，生产端按AI的完成判断复核结构、消息关联与修订；不接收前端自行勾选完成，不用文字匹配推翻AI的语义判断。规划存在时优先恢复访谈或编辑步骤、摘要、消息、提案和草稿。新进程首次读取项目时仅清理旧活动请求，不自动重发；正常读取保留当前活动任务。浏览器预览使用独立IndexedDB，真实CLI仅桌面可用。同一文件的可选`generationDraft`独立保存冻结总纲、宿主路线ID、各章已校验前缀和背景/原路线绑定，限2MiB；旧无此字段项目兼容读取。进度写入绑定活动请求和基础修订，使用独立进度修订、只增前缀，不改变任务基础修订；两路批次串行落盘防止丢失更新。最终路线提交与清除进度同一次原子写入，跨进程恢复只清理pending，保留续生草稿。
 
@@ -86,13 +86,15 @@ macOS桌面应用管理的运行数据固定在`~/Library/Application Support/Vi
 
 访谈自动整理绑定同一活动请求与背景修订，通过可选`pending.prefill`区分。自动整理不追加用户消息，跨题证据以`reusedFrom`关联较早题目的真实用户消息。可选`baselineOptions`属于当前基础题的待补充状态，用户点击后按普通回答处理。重答或重新采集会清除目标范围内的选项及复用证据，旧项目缺少这些字段时照常读取。
 
-章节草稿允许未完成内容；正式确认通过完整 v2 路线校验后记录确认修订并打开地图。AI编辑先存提案，用户采用后覆盖草稿；手动保存与提案采用保留单步撤销。新导入替换已有稿须明确确认和预期修订，普通重开不重新覆盖。v1源完整保留并升级为阶段目标待填写的v2草稿。地图由已确认的路线修订计算。自评进度独立保存，按项目、路线和小节稳定 ID 定位。
+章节草稿允许未完成内容；正式确认通过完整 v2 路线校验后记录确认修订并打开地图。AI编辑先存提案，用户采用后覆盖草稿；手动保存与提案采用共用最多 20 步、共 2 MiB 的历史。带资料修改的快照附加反向变更，恢复时将它与路线正文分开，兼容旧快照。新导入替换已有稿须明确确认和预期修订，普通重开不重新覆盖。v1源完整保留并升级为阶段目标待填写的v2草稿。地图由已确认的路线修订计算。自评进度独立保存，按项目、路线和小节稳定 ID 定位。
 
 `packages/domain/route-validation.mjs` 读取同一 [路线契约](../contracts/route.schema.json)，供前端及打包后的 JavaScriptCore 校验器共用。只接受 UTF-8 JSON，最多1MiB、16层、512个小章节；检查版本、未知字段、重复JSON键、Unicode、ID、目标引用和依赖DAG。文件内容为数据，不执行脚本、不下载资料、不发给智能体或云端。
 
 原生文件选择器仅选择JSON。校验后分配绑定项目的10分钟不透明预览凭据；保存仅接收凭据和预期版本，网页不能提交文件路径或替换已校验内容。取消、超时或退出不覆盖原草稿。用户确认后保存路线草稿，保留导入源文件。导入后采用同一确认与地图流程。
 
-小节补充资料沿用原生资料库的 `lessons:[{routeId,nodeId}]` 独立存储，不修改路线正文或学习记录。新添文件和链接以无摘录的 `attachment` 状态保存，读取清单或重启不调度解析。`resources.attachLesson` 只接收当前项目内已保存的版本引用及真实小节作用域，复用已有资料并原子检查去重与名额；编辑态允许关联已落盘但尚未确认的路线小节，学习态继续要求确认修订。旧解析资料与规划阶段的关联继续读取，主动重新加入规划草稿才启动未解析附件的解析。
+编辑对话由宿主解析资料标识。预览阶段只在内存中检查关联及拟导入的原件，规划提案保存解析后的引用。采用及撤销时，先校验项目修订和已学锁，再持资料库锁检查变更并写入资料库与规划记录。规划写入抛错时回滚资料库。资料引用保存在 `routeMaterials`，直接附件仍由资料库维护。原件路径与版本戳只存于原生侧。
+
+手动添加的小节补充资料沿用原生资料库的 `lessons:[{routeId,nodeId}]` 独立存储，不修改路线正文或学习记录。新添文件和链接以无摘录的 `attachment` 状态保存，读取清单或重启不调度解析。`resources.attachLesson` 只接收当前项目内已保存的版本引用及真实小节作用域，复用已有资料并原子检查去重与名额；编辑态允许关联已落盘但尚未确认的路线小节，学习态继续要求确认修订。旧解析资料与规划阶段的关联继续读取，主动重新加入规划草稿才启动未解析附件的解析。
 
 小节工作台按 [工作台与磁盘信封契约](../contracts/lesson-workspace.md) 保存，业务形状和原生信封分别见 [workspace schema](../contracts/lesson-workspace.schema.json) 与 [storage schema](../contracts/lesson-storage.schema.json)。原生使用 `projects/lessons/<projectId>/<route-node SHA256>.json` 原子文件，浏览器使用独立 IndexedDB；共用领域验证器和工作台修订保护。路线清空学习记录时原子提交 notebookResetRevision，工作台读写前清空旧正文、公式、笔记与问答，保留资料及链接；旧窗口和晚到 AI 响应不可重新写回。
 

@@ -143,6 +143,11 @@
 }
 .notebook-page [hidden] {display:none!important}
 .notebook-page :is(button,input,textarea,select) {font-family:inherit;color:inherit}
+/* Use the app face for UI. Keep long-form text on its regular-weight reading face. */
+.notebook-page :is(button,.game-select,.notebook-header,.notebook-toolbar,.notebook-reader-title,
+  .notebook-chat-context,.notebook-note-title,.notebook-message-meta,.lesson-code-head,.lesson-diagram-controls) {
+  font-family:var(--app-ui-font);
+}
 .notebook-page button {cursor:pointer}
 .notebook-page button:disabled {cursor:default;opacity:.48}
 .notebook-page :is(button,a,summary):focus-visible {
@@ -235,7 +240,6 @@
   --button-rest-ink:var(--nb-shell-deep);--button-engaged-ink:var(--nb-shell-deep);
   border:0;border-radius:0;color:var(--nb-shell-deep);padding-inline:15px;
   background:linear-gradient(153deg,transparent 0 69%,#fffaf035 69% 83%,transparent 83%),var(--nb-gold);
-  clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);
   box-shadow:inset 0 2px 0 #fff6d6a8,inset 0 -3px 0 #30291d30;
 }
 .notebook-header .game-button.game-button.notebook-finish-button:not(:disabled):hover {background:var(--nb-gold-light);color:var(--nb-shell-deep)}
@@ -262,7 +266,12 @@
   display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;
 }
 .notebook-paper {background:var(--nb-paper);container:workbench-paper / inline-size}
-.notebook-chat {background:var(--nb-chat-paper);container:workbench-assistant / inline-size}
+.notebook-chat {
+  container:workbench-assistant / inline-size;
+  --nb-chat-gutter:clamp(12px,3cqi,16px);
+  --nb-chat-inset:clamp(12px,4cqi,18px);
+  background:var(--nb-chat-paper);
+}
 
 /* Use the same keyboard-operable GameSelect everywhere; this surface uses
    its restrained themed plate rather than the oversized menu artwork. */
@@ -392,14 +401,14 @@
   display:grid;place-items:center;width:35px;height:35px;flex:none;
   background:color-mix(in srgb,var(--nb-soft),var(--nb-paper) 20%);
   color:var(--nb-green-dark);
-  clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+  border-radius:var(--nb-control-radius);
 }
 .notebook-cell-kind[draggable=true] {cursor:grab}
 .notebook-cell-kind svg {width:18px;height:18px}
 .notebook-material-label {display:flex;flex-direction:column;align-items:stretch;gap:2px;flex:1;min-width:0}
-.notebook-cell-title {
+.notebook-page .notebook-cell-title {
   width:100%;min-width:0;border:0;padding:1px 0;margin:0;background:none;color:var(--nb-ink);
-  font:650 14px/1.3 var(--nb-font);text-overflow:ellipsis;
+  font:700 14px/1.3 var(--app-ui-font);text-overflow:ellipsis;
 }
 .notebook-cell-title::placeholder {color:var(--nb-muted)}
 .notebook-cell-title:is(:hover,:focus) {background:color-mix(in srgb,var(--nb-paper),transparent 35%);border-radius:3px}
@@ -596,7 +605,7 @@
 .notebook-agent-mark {width:23px;height:23px;display:grid;place-items:center;flex:none;background:var(--nb-soft);color:var(--nb-green-dark);border-radius:5px}
 .notebook-agent-mark svg {width:15px;height:15px}
 .notebook-chat-message.is-assistant .notebook-message-meta {color:var(--nb-green-dark);font-weight:650}
-.notebook-chat-message.is-user {margin-inline-start:16px;background:var(--nb-soft);border-radius:8px 8px 2px 8px;padding:10px 12px}
+.notebook-chat-message.is-user {background:var(--nb-soft)}
 .notebook-page .notebook-chat-message .lesson-rich-editor {font-size:14px;line-height:1.72;background:transparent}
 .notebook-page .notebook-chat-message.is-user .lesson-rich-editor {font-size:13px;line-height:1.72}
 .notebook-chat-message .lesson-rich-content {padding:0;min-height:0;background:none}
@@ -617,15 +626,19 @@
 .notebook-chat-error {flex:none;max-height:70px;overflow:auto;padding:7px 12px;margin:0;font-size:12px;line-height:1.5;color:var(--nb-danger)}
 .notebook-draft-list .game-select {min-width:0}
 .notebook-composer {
+  --nb-input-border:2px;
   display:flex;flex-direction:column;flex:0 0 var(--nb-composer-height);
   height:var(--nb-composer-height);min-height:var(--nb-composer-height);max-height:var(--nb-composer-height);
-  gap:6px;margin:0 12px 13px;padding:9px 10px 8px;
-  border:1px solid var(--nb-line-strong);border-radius:8px;background:var(--nb-paper);
+  gap:6px;margin:0 var(--nb-chat-gutter) 12px;
+  padding:16px calc(var(--nb-chat-inset) - var(--nb-input-border)) 13px;
+  border:var(--nb-input-border) solid var(--nb-rim);border-radius:var(--nb-card-radius);
+  background:var(--nb-paper-grain) 0 0 / 160px 160px var(--nb-chat-paper);
+  color:var(--nb-ink);
 }
-.notebook-composer:focus-within {border-color:var(--nb-green);box-shadow:inset 0 0 0 1px var(--nb-green)}
+.notebook-composer:focus-within {border-color:var(--nb-green)}
 .notebook-composer textarea {
   display:block;width:100%;flex:1 1 0;min-height:0;height:auto;max-height:none;margin:0;
-  border:0;outline:0;background:none;resize:none;overflow:auto;padding:1px 2px;
+  border:0;outline:0;background:none;resize:none;overflow:auto;padding:1px 0;
   color:var(--nb-ink);font:400 13px/1.6 var(--nb-font);
 }
 .notebook-composer textarea::placeholder {color:var(--nb-muted);opacity:1}
@@ -671,7 +684,7 @@
 .notebook-note-desk > * {max-width:var(--nb-measure);margin-inline:auto;width:100%}
 .notebook-note-desk > header {display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:15px;border-bottom:1px solid var(--nb-edge);padding-bottom:9px}
 .notebook-note-desk > header span {font-size:12px;color:var(--nb-muted)}
-.notebook-note-desk .notebook-note-main-title {display:block;min-width:0;padding:11px 0;border:0;border-bottom:1px solid var(--nb-edge);background:none;color:var(--nb-ink);font:650 24px/1.4 var(--nb-font);text-overflow:ellipsis;margin-block:0 8px}
+.notebook-note-desk .notebook-note-main-title {display:block;min-width:0;padding:11px 0;border:0;border-bottom:1px solid var(--nb-edge);background:none;color:var(--nb-ink);font:700 24px/1.4 var(--app-ui-font);text-overflow:ellipsis;margin-block:0 8px}
 .notebook-note-main-title:focus-visible {box-shadow:inset 0 -2px var(--nb-green)}
 .notebook-note-desk .lesson-rich-content {padding:12px 0;min-height:45dvh}
 .notebook-side-note {display:flex;flex-direction:column;gap:9px}
@@ -697,7 +710,7 @@
 .notebook-page .stone-dialog::backdrop {background:#14291c66;backdrop-filter:none}
 .notebook-page .stone-dialog .stone-dialog-frame {display:none}
 .notebook-page .stone-dialog .stone-dialog-inner {margin:0;padding:0 22px;scrollbar-width:thin;color:var(--nb-ink)}
-.notebook-page .stone-dialog h2 {font:650 20px/1.35 var(--nb-font);color:var(--nb-ink);text-align:left;margin:0 0 16px;padding-right:36px}
+.notebook-page .stone-dialog h2 {font:700 20px/1.35 var(--app-ui-font);color:var(--nb-ink);text-align:left;margin:0 0 16px;padding-right:36px}
 .notebook-page .stone-dialog .close-button {top:13px;right:12px;min-width:32px;width:32px;min-height:32px;height:32px;padding:6px;color:var(--nb-green-dark);border-radius:5px}
 .notebook-page .stone-dialog .close-button:not(:disabled):hover {background:var(--nb-soft);color:var(--nb-green-dark)}
 .notebook-page .stone-dialog .close-button svg {width:18px;height:18px}
@@ -733,7 +746,6 @@
   .notebook-layout:not([data-chat-hidden]):not([data-quiz-open]) {grid-template-columns:minmax(0,1fr) 5px minmax(285px,var(--nb-chat-width))}
   .notebook-scroll:not(.notebook-scroll--focus) {padding-top:42px}
   .notebook-chat-scroll {padding-inline:19px}
-  .notebook-composer {margin:0 18px 16px}
 }
 @media(max-width:1150px) {
   .notebook-page {--nb-gutter:20px}
@@ -793,7 +805,6 @@
   .notebook-chat-context {padding-inline:9px;gap:4px}
   .notebook-context-icon {width:26px;height:26px}
   .notebook-chat-scroll {padding:11px 9px}
-  .notebook-composer {margin-inline:8px;padding:8px}
 }
 @media(max-width:579px) {
   .notebook-page {--nb-gutter:12px;--nb-composer-height:106px}
@@ -807,20 +818,11 @@
   .notebook-chat-context {min-height:44px;padding-block:5px}
   .notebook-chat-scroll {padding:8px 12px}
   .notebook-toolbar {height:42px;min-height:42px}
-  .notebook-composer {margin:0 9px 8px;padding:5px 8px;gap:4px}
   .notebook-composer-actions {min-height:28px}
   .notebook-send,.notebook-composer-attach {height:28px;min-width:28px;width:28px}
   .notebook-scroll--focus .notebook-reader-pdf .notebook-pdf-scroll,.notebook-scroll--focus .notebook-web-slot {height:clamp(180px,35dvh,400px)}
 }
 @media(max-width:420px) {
-  .notebook-header {padding-inline:7px;gap:2px 4px}
-  .notebook-home {width:29px;min-height:29px}
-  .notebook-map-back {font-size:11px;padding:0 3px;gap:3px}
-  .notebook-header .game-button.game-button {padding:0 6px;font-size:11px;gap:4px}
-  .notebook-header .game-button-leading-icon svg {width:14px;height:14px}
-  .notebook-save {gap:4px}
-  .notebook-save-state > span {max-width:0;clip-path:inset(50%);position:absolute}
-  .notebook-heading h1 {font-size:15px}
   .notebook-note-desk > header {flex-wrap:wrap}
 }
 @media(prefers-reduced-motion:reduce) {
@@ -834,9 +836,9 @@
   --nb-gutter:clamp(14px,2.1vw,32px);
   --nb-measure:960px;
   --nb-composer-height:132px;
-  --nb-display-font:"Songti SC","STSong","Noto Serif CJK SC",Georgia,serif;
-  --nb-cut:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
-  --nb-panel-cut:polygon(15px 0,calc(100% - 15px) 0,100% 15px,100% calc(100% - 15px),calc(100% - 15px) 100%,15px 100%,0 calc(100% - 15px),0 15px);
+  --nb-panel-radius:18px;
+  --nb-card-radius:12px;
+  --nb-control-radius:9px;
   --nb-rim-gradient:linear-gradient(146deg,var(--nb-rim-light) 0%,var(--nb-rim) 18%,var(--nb-rim-dark) 46%,var(--nb-rim-light) 61%,var(--nb-rim) 85%,var(--nb-rim-dark) 100%);
   background:var(--nb-facets),linear-gradient(152deg,var(--nb-shell) 0,var(--nb-shell-deep) 85%);
   background-size:cover;
@@ -849,14 +851,13 @@
   border-top:0;box-shadow:0 3px 0 #0004,inset 0 -2px 0 #ffffff10;
   background:var(--nb-facets),linear-gradient(170deg,var(--nb-shell) 0%,var(--nb-shell-deep) 100%);
   background-size:100% 100%,cover;
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px));
+  border-radius:0 0 var(--nb-card-radius) var(--nb-card-radius);
 }
 .notebook-navigation {gap:7px;}
 .notebook-home,.notebook-map-back {
   height:39px;min-height:39px;border:1px solid color-mix(in srgb,var(--nb-rim),transparent 34%);border-radius:0;
   background:var(--nb-facet-bevel),linear-gradient(160deg,var(--nb-shell-light),var(--nb-shell));box-shadow:inset 0 1px 0 #ffffff28,inset 0 -3px 0 #0003;
   color:var(--nb-light-ink);font-weight:650;
-  clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);
 }
 .notebook-home {width:38px}
 .notebook-map-back {padding:0 12px;}
@@ -867,14 +868,13 @@
 }
 .notebook-heading {text-align:start;display:flex;align-items:center;gap:11px;min-width:0}
 .notebook-heading h1 {
-  font-family:var(--nb-display-font);font-size:clamp(18px,1.65vw,26px);font-weight:800;letter-spacing:.015em;
+  font-family:var(--app-ui-font);font-size:clamp(18px,1.65vw,26px);font-weight:700;letter-spacing:.015em;
   color:var(--nb-light-ink);text-shadow:0 1px 1px #0007;
 }
 .notebook-save {gap:10px}
 .notebook-save-state {font-size:12px;color:var(--nb-light-ink)}
 .notebook-header .game-button.game-button {
   height:40px;min-height:40px;gap:7px;border:1px solid color-mix(in srgb,var(--nb-rim),transparent 35%);border-radius:0;
-  clip-path:var(--nb-cut);
   padding:0 15px;font-family:inherit;font-size:14px;
   background:var(--nb-facet-bevel),linear-gradient(155deg,var(--nb-shell-light),var(--nb-shell));
   box-shadow:inset 0 2px 0 #ffffff25,inset 0 -4px 0 #0004;
@@ -889,21 +889,22 @@
 .notebook-header .game-button.game-button.notebook-finish-button:not(:disabled):hover {background:var(--nb-facet-bevel),var(--nb-gold-light)}
 .notebook-heading .notebook-section-medallion,.notebook-chapter-medallion{
   display:grid;place-items:center;width:46px;height:46px;min-width:46px;flex:none;position:relative;
-  text-align:center;font:700 21px/1 var(--nb-display-font);font-variant-numeric:tabular-nums;color:var(--nb-light-ink);
+  text-align:center;font:700 21px/1 var(--app-ui-font);font-variant-numeric:tabular-nums;color:var(--nb-light-ink);
   background:var(--nb-facet-bevel),linear-gradient(142deg,var(--nb-rim-light),var(--nb-rim) 32%,var(--nb-rim-dark) 54%,var(--nb-rim-light) 84%,var(--nb-rim-dark));
-  clip-path:polygon(10px 0,36px 0,46px 10px,46px 36px,36px 46px,10px 46px,0 36px,0 10px);
+  border-radius:var(--nb-card-radius);
   isolation:isolate;white-space:nowrap;
 }
 .notebook-heading .notebook-section-medallion::before,.notebook-chapter-medallion::before {
-  content:"";position:absolute;inset:3px;clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,8px 100%,0 calc(100% - 8px),0 8px);
+  content:"";position:absolute;inset:3px;border-radius:calc(var(--nb-card-radius) - 3px);
   background:var(--nb-facet-bevel),var(--nb-shell);z-index:-1;box-shadow:inset 0 0 0 1px var(--nb-rim-dark);
 }
 .notebook-layout:not([data-chat-hidden]):not([data-quiz-open]){
   grid-template-columns:minmax(0,1fr) 11px minmax(min(285px,38vw),var(--nb-chat-width));
 }
 .notebook-paper,.notebook-chat{
-  position:relative;isolation:isolate;border:6px solid transparent;border-radius:0;
-  clip-path:var(--nb-panel-cut);box-shadow:inset 0 0 0 1px var(--nb-rim-dark);
+  --nb-frame-width:6px;
+  position:relative;isolation:isolate;border:var(--nb-frame-width) solid transparent;
+  border-radius:var(--nb-panel-radius);box-shadow:inset 0 0 0 1px var(--nb-rim-dark);
 }
 .notebook-paper{
   background:
@@ -915,7 +916,7 @@
 .notebook-paper::before,.notebook-chat::before{
   content:"";position:absolute;inset:0;z-index:4;pointer-events:none;
   border:1px solid color-mix(in srgb,var(--nb-rim-light),transparent 25%);
-  clip-path:var(--nb-cut);box-shadow:inset 1px 1px 0 #ffffff27,inset -1px -1px 0 #0003;
+  border-radius:calc(var(--nb-panel-radius) - var(--nb-frame-width));box-shadow:inset 1px 1px 0 #ffffff27,inset -1px -1px 0 #0003;
 }
 .notebook-paper > .notebook-toolbar:first-child{border-top:0;}
 .notebook-divider {position:relative;background:transparent;border:0;}
@@ -975,12 +976,11 @@
 
 .notebook-page .continuous-prose .lesson-rich-content pre{background:color-mix(in srgb,var(--nb-material),var(--nb-soft) 26%);border:1px solid var(--nb-edge);border-radius:3px}
 .notebook-cell{
-  background:var(--nb-paper-grain),var(--nb-paper);border-color:var(--nb-line-strong);border-radius:4px;box-shadow:0 2px 0 #84734a19,0 3px 5px #331b0a10;
+  background:var(--nb-paper-grain),var(--nb-paper);border-color:var(--nb-line-strong);border-radius:var(--nb-card-radius);box-shadow:0 2px 0 #84734a19,0 3px 5px #331b0a10;
 }
 .notebook-cell-header{background:var(--nb-paper-grain),linear-gradient(144deg,var(--nb-material-head),var(--nb-material));min-height:57px}
 .notebook-cell-kind{
   background:var(--nb-facet-bevel),linear-gradient(140deg,var(--nb-shell-light),var(--nb-green-dark));color:var(--nb-light-ink);
-  clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);
 }
 .notebook-cell-kind svg{width:20px;height:20px}
 .notebook-cell-title{font-size:15px;font-weight:650}
@@ -993,7 +993,7 @@
 .notebook-record{background:var(--nb-note)}
 /* The assistant is dark, its messages both sit inside toned facets. */
 .notebook-chat {
-  border-width:5px;
+  --nb-frame-width:5px;
   color:var(--nb-assistant-ink);
   background:
     var(--nb-facets) padding-box,
@@ -1011,7 +1011,7 @@
   flex:none;display:flex;align-items:center;gap:8px;padding:7px 15px;min-height:46px;
 }
 .notebook-assistant-title > strong,.notebook-chat-titlebar > strong {
-  font:800 22px/1.3 var(--nb-display-font);letter-spacing:.035em;flex:1;min-width:0;text-shadow:0 1px 1px #0007;
+  font:700 22px/1.3 var(--app-ui-font);letter-spacing:.01em;flex:1;min-width:0;text-shadow:0 1px 1px #0007;
 }
 .notebook-assistant-title > svg,.notebook-chat-titlebar > svg {color:var(--nb-gold-light);width:22px;height:22px;flex:none}
 .notebook-assistant-title > button,.notebook-chat-titlebar > button,.notebook-chat-heading > button{
@@ -1023,7 +1023,7 @@
   font-size:15px;font-weight:650;color:var(--nb-assistant-ink);
   border:1px solid color-mix(in srgb,var(--nb-rim),transparent 45%);border-radius:0;
   background:var(--nb-facet-bevel),linear-gradient(160deg,var(--nb-assistant-raised),var(--nb-assistant));
-  clip-path:var(--nb-cut);box-shadow:inset 0 1px 0 #ffffff17;
+  box-shadow:inset 0 1px 0 #ffffff17;
 }
 .notebook-chat-tabs button svg{width:18px;height:18px;}
 .notebook-chat-tabs button[aria-selected=true] {
@@ -1042,26 +1042,23 @@
 .notebook-chat-scroll {padding:19px 15px 14px;scrollbar-color:var(--nb-assistant-line) transparent}
 .notebook-chat-content {gap:16px}
 .notebook-chat-message {
-  position:relative;isolation:isolate;border:1px solid var(--nb-assistant-line);border-radius:0;
-  clip-path:var(--nb-cut);padding:11px 13px 12px;box-shadow:inset 0 1px 0 #ffffff16;min-width:0;
+  position:relative;isolation:isolate;border:1px solid var(--nb-assistant-line);border-radius:var(--nb-card-radius);
+  padding:11px calc(var(--nb-chat-inset) - 1px) 12px;box-shadow:inset 0 1px 0 #ffffff16;min-width:0;
   background:var(--nb-small-facets,var(--nb-facet-bevel)),linear-gradient(147deg,var(--nb-assistant-raised),var(--nb-assistant) 150%);
 }
 .notebook-chat-message.is-user {
-  margin-inline-start:35px; padding:11px 13px;
   background:var(--nb-small-facets,var(--nb-facet-bevel)),linear-gradient(145deg,var(--nb-assistant-bubble),var(--nb-assistant-raised));
   border-color:color-mix(in srgb,var(--nb-rim),var(--nb-assistant-line) 60%);
-  border-radius:0;
 }
-.notebook-chat-message.is-assistant {margin-inline-start:0}
 .notebook-message-meta,.notebook-chat-message.is-assistant .notebook-message-meta{
   color:var(--nb-assistant-ink);font-weight:650;font-size:12.5px;gap:8px;margin-bottom:6px
 }
 .notebook-agent-mark{
-  width:37px;height:37px;display:grid;place-items:center;flex:none;overflow:hidden;
-  color:var(--nb-gold-light);border-radius:0;border:1px solid var(--nb-assistant-line);
-  background:var(--nb-facet-bevel),var(--nb-assistant-raised);clip-path:var(--nb-cut);
+  width:28px;height:28px;display:grid;place-items:center;flex:none;overflow:hidden;
+  color:var(--nb-gold-light);border-radius:var(--nb-control-radius);border:1px solid var(--nb-assistant-line);
+  background:var(--nb-facet-bevel),var(--nb-assistant-raised);
 }
-.notebook-agent-mark img{width:28px;height:28px;object-fit:contain;display:block}
+.notebook-agent-mark img{width:21px;height:21px;object-fit:contain;display:block}
 .notebook-agent-mark svg{width:21px;height:21px}
 .notebook-page .notebook-chat-message .lesson-rich-editor,.notebook-page .notebook-chat-message.is-user .lesson-rich-editor{
   color:var(--nb-assistant-ink);font-size:14px;line-height:1.8;
@@ -1090,13 +1087,6 @@
 .notebook-side-note .notebook-inline-action:not(:disabled):hover{background:var(--nb-assistant-raised)}
 .notebook-side-note .lesson-rich-editor{color:var(--nb-ink)}
 .notebook-chat button:focus-visible{box-shadow:inset 0 0 0 2px var(--nb-gold-light)}
-/* The fixed input is the same warm paper as the writing panel, framed like a small note. */
-.notebook-composer {
-  margin:0 11px 12px;padding:13px 13px 10px;border:5px solid transparent;border-radius:0;clip-path:var(--nb-panel-cut);
-  background:var(--nb-paper-grain) padding-box,linear-gradient(var(--nb-chat-paper),var(--nb-chat-paper)) padding-box,var(--nb-facet-bevel) border-box,var(--nb-rim-gradient) border-box;
-  color:var(--nb-ink);box-shadow:inset 0 0 0 1px var(--nb-line-strong);
-}
-.notebook-composer:focus-within{border-color:transparent;box-shadow:inset 0 0 0 2px var(--nb-green)}
 .notebook-composer textarea{color:var(--nb-ink);font-size:14px;line-height:1.6;}
 .notebook-composer-model {flex:0 1 auto;max-width:calc(100% - 89px);margin-inline-end:auto;min-height:33px;padding:5px 12px;
   border:1px solid var(--nb-line-strong);background:var(--nb-facet-bevel),linear-gradient(140deg,var(--nb-paper),var(--nb-material-head));box-shadow:inset 0 1px 0 #fff9df99,0 2px 0 #0001;color:var(--nb-green-dark);border-radius:3px;font-size:13px;
@@ -1106,7 +1096,7 @@
   background:var(--nb-facet-bevel),linear-gradient(140deg,var(--nb-paper),var(--nb-material-head));box-shadow:0 2px 0 #0001;
 }
 .notebook-page .notebook-send {
-  color:var(--nb-light-ink);display:flex;justify-content:center;gap:6px;min-width:64px;width:auto;padding:5px 11px;border-radius:0;clip-path:var(--nb-cut);
+  color:var(--nb-light-ink);display:flex;justify-content:center;gap:6px;min-width:64px;width:auto;padding:5px 11px;
   border:1px solid var(--nb-rim-dark);background:var(--nb-facet-bevel),linear-gradient(145deg,var(--nb-shell-light),var(--nb-green-dark));box-shadow:inset 0 1px 0 #ffffff3b,inset 0 -3px 0 #0003;
 }
 .notebook-page .notebook-send:not(:disabled):hover{background:var(--nb-facet-bevel),var(--nb-shell-light)}
@@ -1132,20 +1122,19 @@
   .notebook-header .game-button.game-button.notebook-finish-button{height:38px;min-height:38px;min-width:99px;padding:0 12px}
   .notebook-toolbar{height:54px;min-height:54px;padding-inline:10px}
 }
-@media(max-width:980px){.notebook-chapter-path{max-width:120px}.notebook-page{--nb-gutter:16px}}
+@media(max-width:980px){.notebook-chapter-path{display:none}.notebook-page{--nb-gutter:16px}}
 @media(max-width:820px){
   .notebook-page{padding:0 6px 7px;gap:6px;--nb-gutter:12px}
   .notebook-header{min-height:84px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:33px 38px;gap:3px 6px;padding:3px 7px 5px}
   .notebook-heading{grid-column:1/-1;grid-row:2;display:flex;justify-content:flex-start}
-  .notebook-chapter-path{display:none}
   .notebook-heading h1{font-size:17px;flex:1}
   .notebook-home,.notebook-map-back{height:32px;min-height:32px}
   .notebook-home{width:31px}
   .notebook-header .game-button.game-button{height:30px;min-height:30px}
   .notebook-header .game-button.game-button.notebook-finish-button{height:32px;min-height:32px;min-width:92px}
-  .notebook-heading .notebook-section-medallion,.notebook-chapter-medallion{width:34px;min-width:34px;height:34px;font-size:17px;clip-path:polygon(8px 0,26px 0,34px 8px,34px 26px,26px 34px,8px 34px,0 26px,0 8px)}
-  .notebook-heading .notebook-section-medallion::before,.notebook-chapter-medallion::before{inset:2px}
-  .notebook-paper,.notebook-chat{border-width:4px}
+  .notebook-heading .notebook-section-medallion,.notebook-chapter-medallion{width:34px;min-width:34px;height:34px;font-size:17px}
+  .notebook-heading .notebook-section-medallion::before,.notebook-chapter-medallion::before{inset:2px;border-radius:calc(var(--nb-card-radius) - 2px)}
+  .notebook-paper,.notebook-chat{--nb-frame-width:4px;--nb-panel-radius:14px}
   .notebook-layout:not([data-chat-hidden]):not([data-quiz-open]){grid-template-columns:minmax(0,1fr) 8px minmax(min(228px,40vw),var(--nb-chat-width))}
   .notebook-toolbar{height:45px;min-height:45px;padding-inline:7px;}
   .notebook-scroll:not(.notebook-scroll--focus){padding-top:22px}
@@ -1157,17 +1146,16 @@
   .notebook-chat-tabs button svg{width:15px;height:15px}
   .notebook-chat-context{min-height:42px;padding:5px 8px}
   .notebook-chat-scroll{padding:11px 8px}
-  .notebook-chat-message.is-user{margin-inline-start:15px}
-  .notebook-chat-message{padding:9px}
-  .notebook-composer{margin:0 6px 8px;padding:9px 8px 7px;}
+  .notebook-chat-message{padding-block:9px}
+  .notebook-composer{margin-bottom:8px;padding-block:12px 10px}
 }
 @media(max-width:579px){
   .notebook-page{padding:0 4px 5px;--nb-composer-height:106px;--nb-gutter:10px;gap:4px}
   .notebook-layout:not([data-chat-hidden]):not([data-quiz-open]){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 7px minmax(min(260px,60%),var(--nb-chat-height,44%))}
   .notebook-divider::after{width:38px;height:4px;top:1px;left:calc(50% - 19px)}
-  .notebook-paper,.notebook-chat{border-width:4px}
+  .notebook-paper,.notebook-chat{--nb-frame-width:4px;--nb-panel-radius:14px}
   .notebook-toolbar{height:41px;min-height:41px;padding-inline:5px}
-  .notebook-composer{border-width:4px;padding:6px;gap:4px}
+  .notebook-composer{padding-block:8px;gap:4px}
   .notebook-chat-heading{min-height:34px;padding:3px 6px}
   .notebook-chat-tabs{height:28px}
   .notebook-assistant-title,.notebook-chat-titlebar{min-height:32px;padding:3px 8px}
@@ -1176,15 +1164,16 @@
   .notebook-page .notebook-send{min-width:50px;padding:4px 7px}
   .notebook-chat-context{min-height:37px;padding:4px 7px}
   .notebook-chat-context .notebook-context-main small{display:none}
-  .notebook-agent-mark{width:29px;height:29px}
-  .notebook-agent-mark img{width:23px;height:23px}
 }
-@media(max-width:420px){
+@media(max-width:480px){
   .notebook-header{gap:3px;padding:3px 5px 5px}
   .notebook-home{width:27px}
-  .notebook-map-back{padding:0 3px;font-size:11px}
-  .notebook-header .game-button.game-button{padding:0 6px;font-size:11px}
+  .notebook-map-back{padding:0 3px;font-size:11px;gap:3px}
+  .notebook-header .game-button.game-button{padding:0 6px;font-size:11px;gap:4px}
+  .notebook-header .game-button-leading-icon svg{width:14px;height:14px}
   .notebook-header .game-button.game-button.notebook-finish-button{min-width:83px;padding-inline:7px}
+  .notebook-save{gap:4px}
+  .notebook-save-state > span{max-width:0;clip-path:inset(50%);position:absolute}
   .notebook-heading h1{font-size:15px}
 }
 
@@ -1193,14 +1182,14 @@
 .notebook-chat-heading .notebook-assistant-title {
   flex:1;min-width:0;min-height:0;display:flex;align-items:center;gap:10px;
   padding:0;border:0;background:none;box-shadow:none;
-  font:800 23px/1.3 var(--nb-display-font);letter-spacing:.035em;white-space:nowrap;text-shadow:0 1px 2px #0008;
+  font:700 23px/1.3 var(--app-ui-font);letter-spacing:.01em;white-space:nowrap;text-shadow:0 1px 2px #0008;
 }
 .notebook-chat-heading .notebook-assistant-title>svg{width:24px;height:24px;}
 .notebook-chat > .notebook-chat-tabs {
-  flex:none;margin:11px 13px 2px;height:42px;display:flex;align-items:stretch;
+  flex:none;margin:11px var(--nb-chat-gutter) 2px;height:42px;display:flex;align-items:stretch;
 }
 .notebook-chat-tabs>button {
-  border-radius:0;font:650 16px/1.2 var(--nb-display-font);letter-spacing:.03em;
+  border-radius:0;font:700 16px/1.2 var(--app-ui-font);letter-spacing:.03em;
 }
 .notebook-chat-tabs button[aria-selected=true] {
   background:var(--nb-facet-bevel),var(--nb-small-facets),linear-gradient(145deg,var(--nb-rim-light),var(--nb-rim));
@@ -1221,7 +1210,6 @@
 }
 .notebook-chat {background-size:100% 100%,100% 100%,100% 100%,100% 100%}
 .notebook-scroll,.notebook-note-desk {background:var(--nb-paper-facets) center/100% 100% no-repeat}
-.notebook-composer {background-size:160px 160px,100% 100%,100% 100%,100% 100%;background-repeat:repeat,no-repeat,no-repeat,no-repeat}
 .notebook-header .game-button.game-button.notebook-finish-button {
   background:var(--nb-facet-bevel),var(--nb-small-facets),linear-gradient(150deg,var(--nb-gold-light),var(--nb-gold) 64%,var(--nb-rim-dark) 125%);
   background-size:100% 100%;
@@ -1232,13 +1220,13 @@
   .notebook-chat-heading{height:43px;min-height:43px;padding:0 9px}
   .notebook-chat-heading .notebook-assistant-title{font-size:18px;gap:7px}
   .notebook-chat-heading .notebook-assistant-title>svg{width:19px;height:19px}
-  .notebook-chat > .notebook-chat-tabs{margin:6px 8px 1px;height:34px}
+  .notebook-chat > .notebook-chat-tabs{margin-block:6px 1px;height:34px}
   .notebook-chat-tabs>button{font-size:13px}
 }
 @media(max-width:579px) {
   .notebook-chat-heading{height:33px;min-height:33px}
   .notebook-chat-heading .notebook-assistant-title{font-size:16px}
-  .notebook-chat > .notebook-chat-tabs{margin:4px 7px 0;height:30px}
+  .notebook-chat > .notebook-chat-tabs{margin-block:4px 0;height:30px}
   .notebook-chat-heading > button{height:25px;width:25px}
 }
 
@@ -1259,15 +1247,7 @@
 .notebook-chat-message.is-user {
   background-image:linear-gradient(148deg,#ffffff0a 0%,transparent 42%,#0000000e 100%),var(--nb-paper-grain),linear-gradient(140deg,var(--nb-assistant-bubble),var(--nb-assistant-raised));
 }
-.notebook-chat-message.is-assistant {
-  padding-inline-start:56px;
-}
-.notebook-chat-message.is-assistant .notebook-agent-mark {
-  position:absolute;top:11px;left:10px;width:37px;height:37px;
-}
 .notebook-inline-message .notebook-user-mark{color:var(--nb-green-dark)}
-.notebook-inline-message .notebook-agent-mark{width:28px;height:28px}
-.notebook-inline-message .notebook-agent-mark img{width:21px;height:21px}
 .notebook-paper::before,.notebook-chat::before {box-shadow:inset 1px 1px 0 #fff7,inset -1px -1px 0 #0005;}
 .notebook-composer-actions {position:relative}
 .notebook-composer-actions::before {
@@ -1275,15 +1255,6 @@
   background:linear-gradient(90deg,transparent,var(--nb-edge) 8% 92%,transparent);
 }
 .notebook-toolbar .game-select-trigger,.notebook-composer-attach {box-shadow:inset 0 2px 0 #ffffff25,inset 0 -2px 0 #0002,0 2px 1px #0002}
-@media(max-width:820px){
-  .notebook-chat-message.is-assistant{padding-inline-start:9px}
-  .notebook-chat-message.is-assistant .notebook-agent-mark{position:static;width:32px;height:32px}
-}
-@container workbench-assistant (max-width:295px){
-  .notebook-chat-message.is-assistant{padding-inline-start:9px}
-  .notebook-chat-message.is-assistant .notebook-agent-mark{position:static;width:28px;height:28px;}
-  .notebook-chat-message.is-assistant .notebook-agent-mark img{width:22px;height:22px}
-}
 
 /* Keep facets proportional to the horizontal material bands instead of
    stretching the tall desk geometry across a narrow strip. */
@@ -1302,7 +1273,7 @@
   .notebook-save-state{font-size:14px}
   .notebook-header .game-button.game-button{height:43px;min-height:43px;font-size:15px;padding-inline:18px}
   .notebook-header .game-button.game-button.notebook-finish-button{height:47px;min-height:47px;min-width:150px;font-size:17px}
-  .notebook-paper{border-width:8px}.notebook-chat{border-width:6px}
+  .notebook-paper{--nb-frame-width:8px}.notebook-chat{--nb-frame-width:6px}
   .notebook-toolbar{height:60px;min-height:60px;padding-inline:20px;gap:7px}
   .notebook-toolbar .notebook-insert-control{width:155px}
   .notebook-toolbar .game-select .game-select-trigger{height:36px;min-height:36px;font-size:14px;padding-inline:11px}
@@ -1312,21 +1283,23 @@
   .notebook-page .continuous-prose .lesson-rich-editor{font-size:17px;line-height:1.7}
   .notebook-page .continuous-prose .lesson-rich-content h2{font-size:28px}
   .notebook-page .continuous-prose .lesson-rich-content pre{font-size:15px;padding:16px 20px}
-  .notebook-cell-title{font-size:16px}
+  .notebook-page .notebook-cell-title{font-size:16px}
   .notebook-chat-heading{height:58px;min-height:58px}
   .notebook-chat-heading .notebook-assistant-title{font-size:26px}
-  .notebook-chat > .notebook-chat-tabs{height:46px;margin:12px 17px 2px}
+  .notebook-chat > .notebook-chat-tabs{height:46px;margin-top:12px}
   .notebook-chat-tabs>button{font-size:17px}
-  .notebook-chat-context{padding-inline:16px}
   .notebook-chat-scroll{padding:20px 19px 14px}
   .notebook-page .notebook-chat-message .lesson-rich-editor,
   .notebook-page .notebook-chat-message.is-user .lesson-rich-editor{font-size:16px;line-height:1.68}
-  .notebook-chat-message.is-user{margin-inline-start:40px}
   .notebook-message-meta,.notebook-chat-message.is-assistant .notebook-message-meta{font-size:13px}
-  .notebook-composer{border-width:7px;margin:0 13px 14px;padding:11px 15px 9px;}
+  .notebook-composer{margin-bottom:14px;padding-block:16px 14px}
   .notebook-composer textarea{font-size:16px}
   .notebook-composer-model,.notebook-page .notebook-send{font-size:14px}
   .notebook-page .notebook-send{min-width:81px;height:36px}
+}
+@container workbench-assistant (max-width:340px) {
+  .notebook-chat-heading .notebook-assistant-title{font-size:clamp(13px,6cqi,20px);gap:6px;letter-spacing:normal}
+  .notebook-chat-heading .notebook-assistant-title>svg{width:18px;height:18px}
 }
 .notebook-chat {
   background-image:var(--nb-assistant-facets),linear-gradient(145deg,var(--nb-assistant),var(--nb-shell-deep)),var(--nb-facet-bevel),linear-gradient(145deg,var(--nb-rim-dark),var(--nb-rim) 16%,var(--nb-rim-dark) 46%,var(--nb-shell-light) 70%,var(--nb-rim-dark));
@@ -1341,10 +1314,8 @@
 
 /* Final control/material refinement. Large, low-contrast facets belong only
    to the surrounding workspace, never across assistant tabs or message bodies.
-   A real, nine-sliced stone bevel (separate corner/edge planes) is independent
-   from the button's center and the terrain palette. */
+   The controls use a continuous rounded rim with light and shadow. */
 .notebook-page {
-  --nb-plate-cut:polygon(10px 0,calc(100% - 10px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 8px),0 8px);
   --nb-plate-fill:var(--nb-shell);
   --nb-plate-upper:var(--nb-shell-light);
   --nb-plate-stroke:color-mix(in srgb,var(--nb-rim),var(--nb-shell) 50%);
@@ -1369,7 +1340,17 @@
   border-bottom-color:var(--nb-assistant-line);
 }
 .notebook-chat-content,.notebook-chat-scroll,.notebook-note-index {background:none}
-.notebook-chat-scroll[role="log"] {position:relative}
+.notebook-chat-context {padding-inline:var(--nb-chat-gutter)}
+/* Measure both edges from the assistant pane. The log alone has a scrollbar,
+   which occupies part of its end gutter on systems with non-overlay bars. */
+.notebook-chat-scroll[role="log"] {
+  position:relative;
+  padding-inline:var(--nb-chat-gutter) 0;
+}
+.notebook-chat-content {
+  inline-size:calc(100cqi - 2 * var(--nb-chat-gutter));
+  max-inline-size:100%;
+}
 .notebook-chat-horizon {
   position:absolute;inset:auto 0 0;width:100%;max-height:90%;pointer-events:none;
   color:var(--nb-rim);opacity:.28;
@@ -1381,17 +1362,13 @@
   background:linear-gradient(145deg,var(--nb-assistant-raised),color-mix(in srgb,var(--nb-assistant-raised),var(--nb-assistant) 45%));
   background-size:100% 100%;border-color:color-mix(in srgb,var(--nb-assistant-line),transparent 20%);
   box-shadow:inset 0 1px 0 #ffffff0f;
-  clip-path:var(--nb-cut-tight);
 }
 .notebook-chat-message.is-user {
   background:linear-gradient(140deg,var(--nb-assistant-bubble),var(--nb-assistant-raised));
   box-shadow:inset 0 1px 0 #ffffff17;
-  clip-path:var(--nb-cut-tight);
 }
-/* All substantial controls use the same dimensional plate; line-icon tools
-   stay flat and compact, as they are in the reference. The bevel is painted on
-   a child layer so its diagonal corners and depth never affect hit geometry,
-   sizing, native document layout, or keyboard behavior. */
+/* Keep the rim on its own layer so focus and press feedback follow the
+   rounded shape without affecting control dimensions or hit targets. */
 .notebook-page :is(
   .notebook-home,.notebook-map-back,
   .notebook-header .game-button.game-button,
@@ -1407,7 +1384,7 @@
   .lesson-quiz .game-button.game-button
 ) {
   position:relative;isolation:isolate;
-  background:transparent;border:0;border-radius:0;box-shadow:none;clip-path:none;
+  background:transparent;border:0;border-radius:var(--nb-control-radius);box-shadow:none;
   filter:drop-shadow(0 2px 1px #0004);
   -webkit-tap-highlight-color:transparent;
 }
@@ -1426,37 +1403,32 @@
   .lesson-quiz .game-button.game-button
 )::before {
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  clip-path:var(--nb-plate-cut);
-  background:linear-gradient(156deg,var(--nb-plate-upper),var(--nb-plate-fill) 82%);
-  border:1px solid transparent;border-image:var(--nb-control-bevel) 14 fill / 8px 10px stretch;
+  border:1px solid transparent;border-radius:inherit;
+  background:
+    linear-gradient(156deg,var(--nb-plate-upper),var(--nb-plate-fill) 82%) padding-box,
+    linear-gradient(170deg,var(--nb-rim-light),var(--nb-plate-stroke) 45%,var(--nb-shell-deep)) border-box;
+  box-shadow:inset 0 2px 1px #ffffff38,inset 0 -3px 1px #0003,inset 0 0 0 1px #ffffff18;
   transition:filter 160ms ease,transform 160ms ease;
 }
 .notebook-page .notebook-header .game-button.game-button.notebook-finish-button{
-  background:transparent;border:0;clip-path:none;box-shadow:none;
+  background:transparent;border:0;box-shadow:none;
   --nb-plate-upper:var(--nb-gold-light);--nb-plate-fill:var(--nb-gold);
   color:var(--nb-shell-deep);
 }
-.notebook-page .notebook-header .game-button.game-button.notebook-finish-button::before {
-  border-image-width:9px 13px;clip-path:polygon(13px 0,calc(100% - 13px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 13px) 100%,13px 100%,0 calc(100% - 8px),0 8px);
-}
 .notebook-page .notebook-chat-tabs button {
-  background:transparent;border:0;clip-path:none;box-shadow:none;--nb-plate-upper:var(--nb-assistant-raised);--nb-plate-fill:var(--nb-assistant);
+  background:transparent;border:0;box-shadow:none;--nb-plate-upper:var(--nb-assistant-raised);--nb-plate-fill:var(--nb-assistant);
   color:var(--nb-assistant-ink);
 }
 .notebook-page .notebook-chat-tabs button[aria-selected=true]{
-  background:transparent;border:0;clip-path:none;box-shadow:none;--nb-plate-upper:var(--nb-rim-light);--nb-plate-fill:var(--nb-rim);
+  background:transparent;border:0;box-shadow:none;--nb-plate-upper:var(--nb-rim-light);--nb-plate-fill:var(--nb-rim);
   color:var(--nb-shell-deep);
 }
 .notebook-page :is(.notebook-composer-model,.notebook-composer-attach,.notebook-cell-footer button,.notebook-reader-tools button,.notebook-reader-title .notebook-inline-action,.stone-dialog .game-button.game-button--secondary,.lesson-quiz .game-button.game-button--secondary) {
   background:transparent;border:0;box-shadow:none;--nb-plate-upper:var(--nb-paper);--nb-plate-fill:var(--nb-material-head);
-  --nb-plate-cut:polygon(7px 0,calc(100% - 7px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 6px),0 6px);
   color:var(--nb-green-dark);
 }
-.notebook-page :is(.notebook-composer-model,.notebook-composer-attach,.notebook-cell-footer button,.notebook-reader-tools button,.notebook-reader-title .notebook-inline-action)::before {
-  border-image-width:6px 8px;
-}
 .notebook-page .notebook-send{
-  background:transparent;border:0;clip-path:none;box-shadow:none;--nb-plate-fill:var(--nb-green-dark);--nb-plate-upper:var(--nb-shell-light);
+  background:transparent;border:0;box-shadow:none;--nb-plate-fill:var(--nb-green-dark);--nb-plate-upper:var(--nb-shell-light);
 }
 .notebook-page :is(.stone-dialog,.lesson-quiz) .game-button.game-button--danger{
   --nb-plate-upper:color-mix(in srgb,var(--nb-danger),var(--nb-paper) 13%);--nb-plate-fill:var(--nb-danger);
@@ -1509,7 +1481,7 @@
 }
 .notebook-page .notebook-goals-dialog .stone-dialog-inner {padding:0 clamp(16px,3vw,30px);scroll-padding-block:12px}
 .notebook-page .notebook-goals-dialog h2 {
-  font:800 24px/1.35 var(--nb-display-font);letter-spacing:.02em;color:var(--nb-green-dark);margin-block:0 12px;
+  font:700 24px/1.35 var(--app-ui-font);letter-spacing:.02em;color:var(--nb-green-dark);margin-block:0 12px;
 }
 .notebook-goals-meta {
   display:flex;align-items:center;gap:8px;width:fit-content;max-width:100%;margin:0 0 18px;padding:7px 12px;

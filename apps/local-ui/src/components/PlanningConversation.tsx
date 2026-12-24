@@ -31,7 +31,8 @@ function MentionText({text,mentions,route,language='zh-CN'}:{text:string;mention
 function ChatFiles({files,language,disabled,onRemove}:{files:PlanningAttachment[];language:Language;disabled?:boolean;onRemove?:(id:string)=>void}){
  return <ul className="planning-chat-files" aria-label={translate(language,'对话附件','Chat attachments')}>{files.map(file=>{
   const Icon=file.kind==='image'?ImageIcon:FileText;
-  return <li key={file.id}><Icon aria-hidden="true"/><span title={file.name}>{file.name}</span>
+  const label=file.kind==='resource'?file.name+translate(language,'（仅引用）',' (reference only)'):file.name;
+  return <li key={file.id}><Icon aria-hidden="true"/><span title={label}>{label}</span>
    {onRemove&&<button type="button" disabled={disabled} aria-label={translate(language,'移除 '+file.name,'Remove '+file.name)} onClick={()=>onRemove(file.id)}><X aria-hidden="true"/></button>}
   </li>;
  })}</ul>;

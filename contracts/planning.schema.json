@@ -191,7 +191,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000000
-        }
+        },
+        "materialEdits": {"$ref": "#/$defs/resolvedMaterials"}
       }
     },
     "agentOptions": {
@@ -237,14 +238,14 @@
           "type": "array",
           "maxItems": 20,
           "items": {
-            "$ref": "#/$defs/route"
+            "$ref": "#/$defs/editorSnapshot"
           }
         },
         "future": {
           "type": "array",
           "maxItems": 20,
           "items": {
-            "$ref": "#/$defs/route"
+            "$ref": "#/$defs/editorSnapshot"
           }
         }
       }
@@ -353,14 +354,78 @@
       "type": "object",
       "description": "Route v1 source or v2 editor draft; validated by the shared route and planning domain validators."
     },
+    "editorSnapshot": {
+      "$ref": "#/$defs/route",
+      "description": "An editor draft with an optional inverse resource delta, removed before restoring the route.",
+      "properties": {
+        "materialEdits": {
+          "type": "array", "minItems": 1, "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/resolvedMaterial",
+            "not": {"anyOf": [{"required": ["url"]}, {"required": ["attachmentId"]}]}
+          }
+        }
+      }
+    },
+    "requestedMaterial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "kind", "targetId"],
+      "properties": {
+        "action": {"enum": ["add", "remove"]},
+        "kind": {"enum": ["chapter", "lesson"]},
+        "targetId": {"$ref": "route.schema.json#/$defs/id"},
+        "id": {"$ref": "#/$defs/resourceId"},
+        "version": {"$ref": "#/$defs/resourceId"},
+        "segmentId": {"type": "string", "pattern": "^s[1-9][0-9]{0,4}$"},
+        "url": {"type": "string", "maxLength": 2048, "pattern": "^https?://[^\\s]+$"},
+        "attachmentId": {"$ref": "#/$defs/resourceId"}
+      },
+      "oneOf": [
+        {"required": ["id", "version"]},
+        {"required": ["url"]},
+        {"required": ["attachmentId"]}
+      ],
+      "if": {"anyOf": [{"required": ["url"]}, {"required": ["attachmentId"]}]},
+      "then": {
+        "properties": {"action": {"const": "add"}},
+        "not": {"anyOf": [{"required": ["id"]}, {"required": ["version"]}, {"required": ["segmentId"]}]}
+      }
+    },
+    "resolvedMaterial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "kind", "targetId", "id", "version", "name"],
+      "properties": {
+        "action": {"enum": ["add", "remove"]},
+        "kind": {"enum": ["chapter", "lesson"]},
+        "targetId": {"$ref": "#/$defs/token"},
+        "id": {"$ref": "#/$defs/resourceId"},
+        "version": {"$ref": "#/$defs/resourceId"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "segmentId": {"type": "string", "pattern": "^s[1-9][0-9]{0,4}$"},
+        "direct": {"const": "yes"},
+        "url": {"type": "string", "maxLength": 2048, "pattern": "^https?://[^\\s]+$"},
+        "attachmentId": {"$ref": "#/$defs/resourceId"},
+        "origin": {"const": "ai"}
+      }
+    },
+    "resolvedMaterials": {
+      "type": "array", "minItems": 1, "maxItems": 128,
+      "items": {"$ref": "#/$defs/resolvedMaterial", "not": {"required": ["origin"]}}
+    },
     "editorResult": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "reply"
       ],
-      "description": "Conversational answers omit route or use null; explicit changes return a complete validated route proposal. Ordinary answers do not change the draft, confirmation or existing proposal.",
+      "description": "A conversational answer, complete editor draft and/or resource operations. Names and any new versioned references are resolved locally before storage.",
       "properties": {
+        "materialEdits": {
+          "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/requestedMaterial"}
+        },
         "reply": {
           "type": "string",
           "minLength": 1,
@@ -551,6 +616,7 @@
         "target": {
           "$ref": "#/$defs/target"
         },
+        "selection": {"$ref": "#/$defs/target", "description": "Editor selection at send time, independent of explicitly mentioned targets."},
         "mentions": {
           "type": "array",
           "maxItems": 32,
@@ -569,6 +635,7 @@
             "requestRevision": {"type": "integer", "minimum": 0, "maximum": 999999},
             "beforeRevision": {"type": "integer", "minimum": 1, "maximum": 1000000},
             "beforeHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "materialEdits": {"$ref": "#/$defs/resolvedMaterials"},
             "afterHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
             "afterRevision": {"type": "integer", "minimum": 1, "maximum": 1000000}
           }
@@ -584,7 +651,7 @@
             "properties": {
               "id": {"type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"},
               "name": {"type": "string", "minLength": 1, "maxLength": 240},
-              "kind": {"enum": ["image", "document"]}
+              "kind": {"enum": ["image", "document", "resource"]}
             }
           }
         }

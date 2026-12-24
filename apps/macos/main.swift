@@ -170,7 +170,17 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             try planning?.read(projectID:id)?["agentChoice"] as? String
         })
     }()
-    lazy var planningStore = try? PlanningStore(runtime: runtimeFiles, workspace: { [weak self] id in
+    lazy var planningStore = try? PlanningStore(runtime: runtimeFiles, editorMaterials: { [weak self] id,routeID,edits,links,write in
+        guard let library=self?.resourceLibrary else { throw PlanningError.storage }
+        do {
+            return try library.editorMaterials(id, routeID:routeID, edits:edits, links:links, commit:write != nil, attachment:{ file in
+                guard let attachments=self?.chatAttachments else { throw PlanningAgentError.attachment }
+                return try attachments.original(file,project:id)
+            },afterCommit:write)
+        } catch ResourceError.limit { throw PlanningError.materialLimit }
+        catch ResourceError.storage { throw PlanningError.storage }
+        catch is ResourceError { throw PlanningError.materialInvalid }
+    }, workspace: { [weak self] id in
         guard let store=self?.projectStore else{throw ProjectError.storage}
         return try store.projectWorkspace(for:id)
     })
@@ -197,6 +207,9 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
             do { return try library.generationReferences(id,selections:refs) }
             catch ResourceError.changed { throw PlanningError.generationStale }
+        },catalog:{ id, routeID in
+            guard let library else { return [] }
+            return try library.editorCatalog(id,routeID:routeID)
         },attachment:{ id, file in
             guard let attachments else { throw PlanningAgentError.attachment }
             return try attachments.read(file, project: id)

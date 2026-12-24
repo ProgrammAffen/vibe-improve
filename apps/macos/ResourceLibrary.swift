@@ -189,7 +189,8 @@ final class ResourceLibrary {
         transcription.qualityOfService = .utility
     }
 
-    private func transaction<T>(_ project: String, update: Bool = false, _ body: (inout Document) throws -> T) throws -> T {
+    private func transaction<T>(_ project: String, update: Bool = false, afterCommit: (() throws -> Void)? = nil,
+                                _ body: (inout Document) throws -> T) throws -> T {
         guard project.range(of: "^proj_[a-f0-9-]{36}$", options: .regularExpression) != nil else { throw ResourceError.invalid }
         try validateProject(project)
         lock.lock()
@@ -199,14 +200,22 @@ final class ResourceLibrary {
         while true {
             do {
                 return try dir.locked {
-                    var document = try dir.read("library.json", maximumBytes: maximumBytes)
-                        .map { try JSONDecoder().decode(Document.self, from: $0) } ?? Document()
+                    let previous = try dir.read("library.json", maximumBytes: maximumBytes)
+                    var document = try previous.map { try JSONDecoder().decode(Document.self, from: $0) } ?? Document()
                     guard document.version == 1, document.items.count <= Self.projectLimit else { throw ResourceError.storage }
                     let result = try body(&document)
                     if update {
                         let bytes = try JSONEncoder().encode(document)
                         guard bytes.count <= maximumBytes else { throw ResourceError.limit }
                         try dir.write("library.json", data: bytes)
+                        // The planning store already holds its lock. Only its prepared write
+                        // may run here, so readers cannot observe a rejected library change.
+                        do { try afterCommit?() }
+                        catch {
+                            if let previous { try dir.write("library.json", data: previous) }
+                            else { try dir.remove("library.json") }
+                            throw error
+                        }
                     }
                     return result
                 }
@@ -226,6 +235,160 @@ final class ResourceLibrary {
         }
         schedule(project, jobs)
         return items.map { $0.display() }
+    }
+
+    func editorCatalog(_ project: String, routeID: String) throws -> [[String: Any]] {
+        try transaction(project) { document in
+            document.items.compactMap { item in
+                guard !item.removed, item.draftID == nil else { return nil }
+                return ["id": item.id, "version": item.version, "name": item.name, "format": item.format,
+                        "status": item.status.rawValue, "segmentCount": item.segments.count,
+                        "lessonIds": item.lessons.filter { $0.routeId == routeID }.map(\.nodeId)]
+            }
+        }
+    }
+
+    private struct EditorBinding: Hashable {
+        let kind: String
+        let target: String
+        let ref: ResourceSelection
+        let segment: String?
+        let direct: Bool
+    }
+
+    // Resolve only opaque library references, public links and native picker selections.
+    // Preview uses the same working copy as commit, without persisting it or scheduling jobs.
+    private func editorResource(_ edit: [String: String], document: inout Document, commit: Bool,
+                                attachment: (String) throws -> URL) throws -> Int {
+        let external = edit["url"] != nil || edit["attachmentId"] != nil
+        guard edit["url"] == nil || edit["attachmentId"] == nil,
+              !external || edit["action"] == "add" && edit["segmentId"] == nil && edit["direct"] == nil,
+              commit || edit["name"] == nil && edit["direct"] == nil,
+              edit["origin"] == nil || commit && edit["origin"] == "ai" && edit["segmentId"] != nil,
+              edit["direct"] == nil || edit["direct"] == "yes" && edit["kind"] == "lesson" && edit["segmentId"] == nil
+        else { throw ResourceError.invalid }
+
+        let ref: ResourceSelection
+        if external && !commit {
+            guard edit["id"] == nil, edit["version"] == nil else { throw ResourceError.invalid }
+            ref = ResourceSelection(id: Self.token(), version: Self.token())
+        } else {
+            guard let id = edit["id"], let version = edit["version"],
+                  UUID(uuidString: id)?.uuidString.lowercased() == id,
+                  UUID(uuidString: version)?.uuidString.lowercased() == version else { throw ResourceError.invalid }
+            ref = ResourceSelection(id: id, version: version)
+        }
+        let source: LearningResource
+        if let raw = edit["url"] {
+            guard let url = PublicResourceWeb.address(raw), let host = url.host else { throw ResourceError.invalid }
+            source = Self.webResource(url, host: host, scope: nil, editorRef: ref)
+        } else if let id = edit["attachmentId"] {
+            guard UUID(uuidString: id)?.uuidString.lowercased() == id else { throw ResourceError.invalid }
+            let file = try attachment(id)
+            guard file.isFileURL, let stamp = ResourceExtractors.stamp(file),
+                  let type = try ResourceExtractors.lessonFileType(file, stamp: stamp) else { throw ResourceError.unavailable }
+            source = LearningResource(id: ref.id, version: ref.version, format: type.format,
+                                      name: String(file.lastPathComponent.prefix(230)), origin: file.path, stamp: stamp,
+                                      planning: false, status: .attachment, lessonMimeType: type.mimeType)
+        } else {
+            guard let index = document.items.firstIndex(where: { $0.ref == ref && !$0.removed && $0.draftID == nil })
+            else { throw ResourceError.unavailable }
+            if let segment = edit["segmentId"], !document.items[index].segments.contains(where: { $0.id == segment }) {
+                throw ResourceError.changed
+            }
+            return index
+        }
+        if let index = document.items.firstIndex(where: {
+            !$0.removed && $0.draftID == nil && $0.origin == source.origin && $0.stamp == source.stamp
+        }) {
+            guard !commit || document.items[index].ref == ref else { throw ResourceError.changed }
+            return index
+        }
+        guard edit["action"] == "add", edit["direct"] == nil, !document.items.contains(where: { $0.id == ref.id })
+        else { throw ResourceError.changed }
+        guard document.items.count < Self.projectLimit else { throw ResourceError.limit }
+        document.items.append(source)
+        return document.items.count - 1
+    }
+
+    func editorMaterials(_ project: String, routeID: String, edits: [[String: String]], links: [[String: String]],
+                         commit: Bool, attachment: (String) throws -> URL,
+                         afterCommit: (() throws -> Void)? = nil) throws -> [[String: String]] {
+        guard !edits.isEmpty, edits.count <= (commit ? 128 : 64) else { throw ResourceError.invalid }
+        return try transaction(project, update: commit, afterCommit: afterCommit) { document in
+            var active = Set<EditorBinding>()
+            for link in links {
+                guard let kind = link["kind"], let target = link["targetId"], let id = link["id"], let version = link["version"]
+                else { throw ResourceError.invalid }
+                active.insert(EditorBinding(kind: kind, target: target, ref: ResourceSelection(id: id, version: version),
+                                            segment: link["segmentId"], direct: false))
+            }
+            for item in document.items where !item.removed && item.draftID == nil {
+                for scope in item.lessons where scope.routeId == routeID {
+                    active.insert(EditorBinding(kind: "lesson", target: scope.nodeId, ref: item.ref, segment: nil, direct: true))
+                }
+            }
+            let initial = active
+            var addedLessons = Set<String>()
+            var result: [[String: String]] = []
+            let allowed: Set<String> = ["action", "kind", "targetId", "id", "version", "segmentId", "url", "attachmentId", "direct", "name", "origin"]
+            for var edit in edits {
+                guard Set(edit.keys).isSubset(of: allowed), let action = edit["action"], ["add", "remove"].contains(action),
+                      let kind = edit["kind"], ["lesson", "chapter"].contains(kind),
+                      let target = edit["targetId"], target.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$"#, options: .regularExpression) != nil
+                else { throw ResourceError.invalid }
+                let index = try editorResource(edit, document: &document, commit: commit, attachment: attachment)
+                let item = document.items[index]
+                // Manual history records only the stable ID. Proposals carry the
+                // resolved display name, which must still match at adoption.
+                guard !commit || item.name == edit["name"] || (edit["name"] == item.id &&
+                      edit["url"] == nil && edit["attachmentId"] == nil) else { throw ResourceError.changed }
+                edit["id"] = item.id
+                edit["version"] = item.version
+                edit["name"] = item.name
+                let scope = ResourceScope(routeId: routeID, nodeId: target)
+                let route = EditorBinding(kind: kind, target: target, ref: item.ref, segment: edit["segmentId"], direct: false)
+                let direct = EditorBinding(kind: kind, target: target, ref: item.ref, segment: edit["segmentId"], direct: true)
+                let binding = edit["direct"] == "yes" ? direct : route
+                if action == "add" {
+                    if !commit && (active.contains(route) || active.contains(direct)) { continue }
+                    // Match manual lesson insertion, including legacy planning files with
+                    // no reader. Removing or restoring a direct attachment needs only its ref.
+                    if kind == "lesson", !binding.direct, binding.segment == nil, !item.isLink,
+                       edit["attachmentId"] == nil {
+                        let file = try ResourceExtractors.fileURL(item)
+                        guard let stamp = item.stamp, let type = try ResourceExtractors.lessonFileType(file, stamp: stamp)
+                        else { throw ResourceError.unavailable }
+                        document.items[index].lessonMimeType = type.mimeType
+                    }
+                    // Undo can restore a pair of bindings that coexisted before removal.
+                    guard !initial.contains(route), !initial.contains(direct), active.insert(binding).inserted
+                    else { throw ResourceError.changed }
+                    if binding.direct { document.items[index].lessons.append(scope) }
+                    if kind == "lesson" { addedLessons.insert(target) }
+                    result.append(edit)
+                } else {
+                    let removals = commit ? [binding] : [route, direct].filter { active.contains($0) }
+                    guard !removals.isEmpty else { throw ResourceError.changed }
+                    for removal in removals {
+                        guard active.remove(removal) != nil else { throw ResourceError.changed }
+                        if removal.direct {
+                            document.items[index].lessons.removeAll { $0 == scope }
+                            edit["direct"] = "yes"
+                        }
+                        result.append(edit)
+                    }
+                }
+            }
+            // Count versions once, even when several excerpts of one source are linked.
+            let web = Set(document.items.filter { $0.isLink }.map(\.ref))
+            for target in addedLessons {
+                let refs = Set(active.filter { $0.kind == "lesson" && $0.target == target }.map(\.ref))
+                let linkCount = refs.intersection(web).count
+                guard linkCount <= Self.lessonLinks, refs.count - linkCount <= Self.lessonFiles else { throw ResourceError.limit }
+            }
+            return result
+        }
     }
 
     func beginDraft(_ project: String) throws -> [String: Any] {
@@ -533,13 +696,14 @@ final class ResourceLibrary {
         return pending
     }
 
-    private static func webResource(_ url: URL, host: String, scope: ResourceScope?) -> LearningResource {
+    private static func webResource(_ url: URL, host: String, scope: ResourceScope?, editorRef: ResourceSelection? = nil) -> LearningResource {
         let suffix = url.lastPathComponent.trimmingCharacters(in: .whitespaces)
         let name = suffix.isEmpty || suffix == "/" ? host : host + " / " + suffix
-        return LearningResource(id: token(), version: token(), format: "web",
+        let planning = scope == nil && editorRef == nil
+        return LearningResource(id: editorRef?.id ?? token(), version: editorRef?.version ?? token(), format: "web",
                                 name: String(name.prefix(230)), origin: url.absoluteString,
-                                planning: scope == nil, lessons: scope.map { [$0] } ?? [],
-                                status: scope == nil ? .pending : .attachment)
+                                planning: planning, lessons: scope.map { [$0] } ?? [],
+                                status: planning ? .pending : .attachment)
     }
 
     func prepareTutorialSearch(_ project: String, draftID: String, restart: Bool) throws -> (slots: Int, excluded: [String]) {

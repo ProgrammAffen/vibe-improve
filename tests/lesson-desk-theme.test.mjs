@@ -29,12 +29,12 @@ test('all route map scenes share one textured learning-desk structure and overri
   assert.match(app,/theme=\{lessonTheme\}/);
 });
 
-test('every terrain has a restrained low-poly shell, smooth dark assistant, reading paper and beveled panel edges', async () => {
+test('every terrain has a restrained low-poly shell, smooth dark assistant and rounded paper and control edges', async () => {
   const css = await workbenchCSS();
   const texture = await readFile('apps/local-ui/src/components/lesson-facets.css','utf8');
   const notebook = await readFile('apps/local-ui/src/components/NotebookLesson.tsx','utf8');
   assert.ok(css.includes('./lesson-facets.css') || notebook.includes('./lesson-facets.css'),'The texture must actually load');
-  for (const role of ['facets','band-facets','paper-grain','facet-bevel','control-bevel','cut'])
+  for (const role of ['facets','band-facets','paper-grain','facet-bevel'])
     assert.match(texture,new RegExp('--nb-'+role+'\\s*:'),'Shared texture role '+role);
   assert.match(texture,/--nb-facets:\s*url\("data:image\/svg\+xml,/);
   assert.match(texture,/--nb-paper-grain:\s*url\("data:image\/svg\+xml,/);
@@ -51,10 +51,13 @@ test('every terrain has a restrained low-poly shell, smooth dark assistant, read
     assert.doesNotMatch(rule,/var\(--nb-[\w-]*facets?\)/,selector+' uses a smooth surface');
   }
   assert.match(final,/\.notebook-page \.notebook-chat-tabs button\[aria-selected=true\]\s*\{[^}]*background:transparent/);
-  assert.match(texture,/--nb-control-bevel:\s*url\("data:image\/svg\+xml,/);
-  assert.match(final,/clip-path:var\(--nb-plate-cut\)/);
-  assert.match(final,/border-image:var\(--nb-control-bevel\) 14 fill \/ 8px 10px stretch/);
-  assert.match(css,/\.notebook-paper,\s*\.notebook-chat\s*\{[^}]*clip-path:\s*var\(--nb-panel-cut\)/);
+  assert.doesNotMatch(texture+css,/--nb-(?:control-bevel|(?:plate-|panel-)?cut)\b/);
+  assert.match(final,/\.notebook-home,[^{}]*\.notebook-send,[^{}]*\)\s*\{[^}]*border-radius:var\(--nb-control-radius\)/);
+  assert.match(final,/\.notebook-home,[^{}]*\.notebook-send,[^{}]*\)::before\s*\{[^}]*border-radius:inherit/);
+  assert.match(css,/\.notebook-paper,\s*\.notebook-chat\s*\{[^}]*border-radius:var\(--nb-panel-radius\)/);
+  assert.match(css,/\.notebook-paper::before,\.notebook-chat::before\s*\{[^}]*border-radius:calc\(var\(--nb-panel-radius\) - var\(--nb-frame-width\)\)/);
+  for (const selector of ['notebook-cell','notebook-chat-message','notebook-composer'])
+    assert.match(css,new RegExp('\\.'+selector+'\\s*\\{[^}]*border-radius:var\\(--nb-card-radius\\)'));
   assert.match(css,/\.notebook-composer\s*\{[^}]*background:\s*var\(--nb-paper-grain\)[^}]*var\(--nb-chat-paper\)/);
   assert.match(css,/\.notebook-chat-message\.is-user\s*\{[^}]*background:[^}]*var\(--nb-assistant-bubble\)/);
   assert.match(css,/\.notebook-page\s+\.notebook-chat-message\s+\.lesson-rich-editor[^}]+\{[^}]*color:\s*var\(--nb-assistant-ink\)/);

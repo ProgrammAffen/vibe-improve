@@ -76,8 +76,10 @@
 .route-preview-assessment p{line-height:1.6}
 .route-preview-assessment p{white-space:pre-wrap}
 .route-design-pending{text-align:center;font-size:20px;line-height:1.5}
-@media(max-width:700px){
+@container (max-width:810px){
   .route-ai-control{top:19%;padding:8px 18px;gap:10px;min-height:60px}
+}
+@media(max-width:700px){
   .route-source-footer{bottom:2%;gap:12px}
   .route-source-footer .game-button{width:34%;padding:7px 12px;font-size:18px;min-height:44px}
   .route-import-options{gap:12px}

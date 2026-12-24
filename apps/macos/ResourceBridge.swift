@@ -90,8 +90,8 @@ final class ResourceBridge {
                 }
             }
             if chat {
-                panel.message = english ? "Choose images, PDF, DOCX, or text files."
-                    : "选择图片、PDF、DOCX 或文本文件。"
+                panel.message = english ? "Choose images or documents. In the route editor you can also attach audio and video by name."
+                    : "选择图片或文档。编辑路线时也可添加音视频，智能体只会收到文件名和引用。"
             }
             panel.title = chat ? (english ? "Attach files to chat" : "添加对话附件")
                 : folder ? (english ? "Add a resource folder" : "添加资料文件夹")
@@ -107,7 +107,8 @@ final class ResourceBridge {
                               state["provider"] is String else { throw PlanningAgentError.attachment }
                         let messages = state["messages"] as? [[String: Any]] ?? []
                         let sentIDs = messages.flatMap { $0["attachments"] as? [[String: String]] ?? [] }.compactMap { $0["id"] }
-                        return try chatAttachments.add(urls, project: project, retaining: Set(sentIDs + retained))
+                        return try chatAttachments.add(urls, project: project, retaining: Set(sentIDs + retained),
+                                                       editor:state["step"] as? String == "editor")
                     }
                     if captions {
                         guard let url = urls.first, ["srt", "vtt"].contains(url.pathExtension.lowercased()) else { throw ResourceError.invalid }

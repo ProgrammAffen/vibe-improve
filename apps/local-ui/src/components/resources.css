@@ -33,8 +33,13 @@
   font-size: 15px;
   flex: 0 1 auto;
 }
-.stone-dialog.resource-dialog .game-button.has-icon, .resource-attachments .game-button.has-icon { padding-inline-start: 38px; }
-.resource-toolbar .game-button-leading-icon, .resource-attachments .game-button-leading-icon { inset-inline-start: 13px; width: 17px; }
+.stone-dialog.resource-dialog .game-button.has-icon {
+  flex: none;
+  padding-inline: 2.5em;
+}
+.resource-toolbar .game-button .game-button-leading-icon { inset-inline-start: .8em; }
+.resource-attachments .game-button.has-icon { padding-inline-start: 38px; }
+.resource-attachments .game-button-leading-icon { inset-inline-start: 13px; width: 17px; }
 .stone-dialog:is(.resource-dialog, .resource-picker, .resource-preview-dialog) .game-button-label,
 .resource-attachments .game-button-label { white-space: nowrap; overflow-wrap: normal; }
 .resource-counts, .resource-feedback, .resource-footer-status, .resource-detail > p {
