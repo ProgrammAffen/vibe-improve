@@ -1,6 +1,16 @@
 .route-page{position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#3b2c1b}
-.route-stage{position:relative;width:min(100vw,calc(100dvh * 1672 / 941));aspect-ratio:1672/941;container-type:inline-size;isolation:isolate}
-.route-world{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+/* Blend the new pose into the original scene, keeping the near ear, tuft and backpack. */
+.route-stage{
+  position:relative;width:min(100vw,calc(100dvh * 1672 / 941));aspect-ratio:1672/941;container-type:inline-size;isolation:isolate;
+  background:url('/assets/images/route-grassland-base-v2.png') center/100% 100% no-repeat;
+}
+.route-world{
+  position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;
+  mask-image:radial-gradient(ellipse 5.9% 13% at 56.7% 40.5%, #000 94%, transparent),
+    radial-gradient(ellipse 7.4% 10.8% at 53.45% 55.2%, #000 89%, transparent),
+    radial-gradient(ellipse 5.9% 11% at 51% 56.25%, #000 86%, transparent),
+    radial-gradient(ellipse 10.2% 10.8% at 51% 63%, #000 94%, transparent);
+}
 .route-home{position:absolute;left:2.3%;top:2.7%}
 .route-source-title{position:absolute;top:5.5%;left:25%;width:50%;margin:0;text-align:center;font-size:clamp(30px,4.8cqw,80px);line-height:1.3;color:#fff6dc;text-shadow:0 3px 0 #856c37,0 6px 8px #624d4245}
 .route-ai-control{position:absolute;isolation:isolate;top:21%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:18px;width:max-content;padding:12px 28px;min-height:68px;font-size:clamp(16px,1.6cqw,27px);font-weight:700}
@@ -17,9 +27,11 @@
 .route-stone--create .route-stone-label{left:36%;bottom:26%}
 .route-stone--import .route-stone-label{left:26%;bottom:24%}
 .route-stone-check{position:absolute;top:9%;right:3%;width:4.4cqw;height:4.4cqw;min-width:32px;min-height:32px;color:#fff6d5;fill:#5b8735;filter:drop-shadow(0 2px 1px #34422588)}
-.route-stone:not(:disabled):is(:hover,:focus-visible){transform:scale(1.025);color:#fff}
-.route-stone:not(:disabled):is(:hover,:focus-visible) .route-stone-art{filter:brightness(.78)}
-.route-stone:not(:disabled):active{transform:scale(.985)}
+.route-stone:not(:disabled):is(:hover,:focus-visible){transform:scale(var(--button-hover-scale));color:var(--button-ink-dark)}
+.route-stone:not(:disabled):focus-visible .route-stone-label{text-decoration:underline;text-underline-offset:.2em}
+.route-stone:not(:disabled):is(:hover,:focus-visible) .route-stone-art{filter:var(--button-light-hover)}
+.route-stone:not(:disabled):active{transform:scale(var(--button-pressed-scale))}
+.route-stone:not(:disabled):active .route-stone-art{filter:var(--button-light-pressed)}
 .route-stone:disabled{cursor:default;opacity:.75}
 .route-source-footer{position:absolute;left:3.7%;right:3.7%;bottom:5.8%;display:flex;justify-content:space-between;gap:24px}
 .route-source-footer .game-button{
@@ -64,8 +76,10 @@
 .route-preview-assessment p{line-height:1.6}
 .route-preview-assessment p{white-space:pre-wrap}
 .route-design-pending{text-align:center;font-size:20px;line-height:1.5}
-@media(max-width:700px){
+@container (max-width:810px){
   .route-ai-control{top:19%;padding:8px 18px;gap:10px;min-height:60px}
+}
+@media(max-width:700px){
   .route-source-footer{bottom:2%;gap:12px}
   .route-source-footer .game-button{width:34%;padding:7px 12px;font-size:18px;min-height:44px}
   .route-import-options{gap:12px}

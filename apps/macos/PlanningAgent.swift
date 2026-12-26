@@ -16,6 +16,7 @@ struct PlanningChatAttachment {
     enum Content {
         case document(String)
         case image(URL, Data)
+        case resource
     }
     let id: String
     let name: String
@@ -26,6 +27,7 @@ struct PlanningChatAttachment {
         switch content {
         case .document: kind = "document"
         case .image: kind = "image"
+        case .resource: kind = "resource"
         }
         return ["id": id, "name": name, "kind": kind]
     }
@@ -67,7 +69,7 @@ enum PlanningRepair {
         let fixed=String(original[..<split.lowerBound]),originalData=String(original[split.upperBound...])
         guard let task=["interview","outline","lessons","review","edit","consistency"].first(where:{fixed.contains("TASK: "+$0+"\n")}),var data=try? PlanningStrictJSON.object(originalData) else{return nil}
         guard let candidate=bounded(candidate) else{return try? PlanningPromptPack.make(task:task,data:data,repair:true)}
-        let fields="status|reply|result|missing|updates|fields|evidence|messageRef|proposalRef|questionId|complete|summary|unresolved|consistency|issues|kind|reason|suggestion|route|format|schemaVersion|id|revision|title|locale|sourceLanguage|chapters|lessons|nodes|stageGoal|practiceRules|prerequisiteChapters|objectives|description|prerequisites|estimatedMinutes|activities|assessment|task|passCriteria|objectiveIds|mode|evaluatorPrompt|answer|requirement|review|content|ready|targetRefs|[0-9]+"
+        let fields="status|reply|result|missing|updates|fields|evidence|messageRef|proposalRef|questionId|complete|summary|unresolved|consistency|issues|kind|reason|suggestion|route|format|schemaVersion|id|revision|title|locale|sourceLanguage|chapters|lessons|nodes|stageGoal|practiceRules|prerequisiteChapters|objectives|description|prerequisites|estimatedMinutes|activities|assessment|task|passCriteria|objectiveIds|mode|evaluatorPrompt|answer|requirement|review|content|ready|targetRefs|materialEdits|action|targetId|version|segmentId|url|attachmentId|[0-9]+"
         let safe=issues.filter{issue in
             guard Set(issue.keys)==["path","code"],let path=issue["path"],path.utf8.count<=256,let code=issue["code"],["required","invalid","count","duplicate","dependencies","identity","learning_language"].contains(code) else{return false}
             return path.range(of:"^(?:"+fields+")(?:\\.(?:"+fields+"))*$",options:.regularExpression) != nil
@@ -86,7 +88,23 @@ enum PlanningAgentPrompt {
         if intent=="consistency"{return try PlanningPromptPack.make(task:"consistency",data:PlanningPromptPack.consistencyInput(context))}
         if intent=="generate"{return try PlanningGeneration.outlinePrompt(context:context)}
         var data:[String:Any]=[:]
-        for key in ["locale","currentQuestion","questions","messages","routeDraft","proposal","resources"]{if let value=context[key]{data[key]=value}}
+        for key in ["locale","currentQuestion","questions","messages","routeDraft","proposal","resources","studiedNodeIds"]{if let value=context[key]{data[key]=value}}
+        if let selection=context["selection"] as? [String:String]{
+            data["selection"]=selection.filter{["chapterId","nodeId"].contains($0.key)}
+        }
+        // Project files stay local. Expose only the metadata needed to refer to an exact version.
+        if let catalog=context["materialCatalog"] as? [[String:Any]]{
+            data["materialCatalog"]=catalog.map{item in
+                var entry=item.filter{["id","version","name","format","status","segmentCount","lessonIds"].contains($0.key)}
+                if let name=entry["name"] as? String,name.hasPrefix("/") || name.hasPrefix("~/") || name.hasPrefix("file:"){
+                    entry["name"]=(name as NSString).lastPathComponent
+                }
+                return entry
+            }
+        }
+        if let links=context["materialLinks"] as? [[String:String]]{
+            data["materialLinks"]=links.map{$0.filter{["id","version","kind","targetId","segmentId","origin"].contains($0.key)}}
+        }
         if let messages=data["messages"] as? [[String:Any]]{data["messages"]=messages.map{$0.filter{$0.key != "routeEdit" && $0.key != "editOutcome"}}}
         if let questions=data["questions"] as? [[String:Any]]{data["questions"]=questions.map{$0.filter{["id","status","summary","fields","missing"].contains($0.key)}}}
         if let draft=context["routeDraft"] as? [String:Any],let chapters=draft["chapters"] as? [[String:Any]],let last=(context["messages"] as? [[String:Any]])?.last,last["role"] as? String=="user" {
@@ -236,7 +254,7 @@ private final class PlanningAgentJob {
         else if timeout != nil{errorCode=PlanningAgentError.timeout.rawValue}
         else if let error=error as? PlanningAgentError{errorCode=error.rawValue}
         else if let error=error as? AgentError{errorCode=error.rawValue}
-        else if let error=error as? any RawRepresentable,let code=error.rawValue as? String,Set(["PLANNING_GENERATION_INVALID","PLANNING_GENERATION_STALE","PLANNING_GENERATION_EXISTS","PLANNING_INVALID","PLANNING_TOO_LARGE","PLANNING_CONFLICT","PLANNING_BUSY","PLANNING_INCOMPLETE","PLANNING_EVIDENCE_INVALID","PLANNING_RESPONSE_INVALID","PLANNING_ROUTE_INVALID","PLANNING_TARGET_UNAVAILABLE","PLANNING_LIMIT","PLANNING_STORAGE_UNAVAILABLE","PLANNING_PROJECT_UNAVAILABLE","PLANNING_STUDIED_LESSON_LOCKED"]).contains(code){errorCode=code}
+        else if let error=error as? any RawRepresentable,let code=error.rawValue as? String,Set(["PLANNING_GENERATION_INVALID","PLANNING_GENERATION_STALE","PLANNING_GENERATION_EXISTS","PLANNING_MATERIAL_INVALID","PLANNING_MATERIAL_LIMIT","PLANNING_INVALID","PLANNING_TOO_LARGE","PLANNING_CONFLICT","PLANNING_BUSY","PLANNING_INCOMPLETE","PLANNING_EVIDENCE_INVALID","PLANNING_RESPONSE_INVALID","PLANNING_ROUTE_INVALID","PLANNING_TARGET_UNAVAILABLE","PLANNING_LIMIT","PLANNING_STORAGE_UNAVAILABLE","PLANNING_PROJECT_UNAVAILABLE","PLANNING_STUDIED_LESSON_LOCKED"]).contains(code){errorCode=code}
         else{errorCode=PlanningAgentError.rejected.rawValue}
     }
 }
@@ -601,7 +619,8 @@ final class PlanningAgentManager {
             let expected:Set<String>=intent=="consistency" ? ["reply","consistency"]:["reply","consistency","generationBlocked"]
             guard Set(value.keys)==expected,let assessment=value["consistency"] as? [String:Any],["consistent","requires_review"].contains(assessment["status"] as? String ?? ""),assessment["issues"] is [[String:Any]],intent != "generate" || assessment["status"] as? String=="requires_review" else{throw PlanningAgentError.protocolFailure}
         }else if intent=="edit" {
-            guard Set(value.keys)==Set(["reply"]) || Set(value.keys)==Set(["reply","route"]) else{throw PlanningAgentError.protocolFailure}
+            guard Set(value.keys).isSubset(of:["reply","route","materialEdits"]),
+                  value["materialEdits"]==nil || value["materialEdits"] is [[String:String]] else{throw PlanningAgentError.protocolFailure}
             if let raw=value["route"],!(raw is NSNull){guard let route=raw as? [String:Any],route["format"] as? String=="vibe-improve.route",route["schemaVersion"] as? Int==2,route["chapters"] is [[String:Any]] else{throw PlanningAgentError.protocolFailure}}
         }else{
             guard Set(value.keys).isSubset(of:["reply","route","revisedLessons","renamedLessons","materialLinks"]),

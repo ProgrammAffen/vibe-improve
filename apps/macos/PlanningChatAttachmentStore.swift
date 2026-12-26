@@ -6,6 +6,10 @@ final class PlanningChatAttachmentStore {
     private struct Entry: Codable {
         let name: String
         let document: String?
+        // Native-only provenance. Older snapshots remain readable for chat.
+        let sourcePath: String?
+        let sourceStamp: String?
+        var referenceOnly: Bool?
     }
 
     private static let imageBytes = 480 * 1024
@@ -16,21 +20,51 @@ final class PlanningChatAttachmentStore {
         root = try runtime.child("projects").child("chat-attachments")
     }
 
-    func add(_ urls: [URL], project: String, retaining ids: Set<String>) throws -> [String: Any] {
+    func add(_ urls: [URL], project: String, retaining ids: Set<String>, editor: Bool = false) throws -> [String: Any] {
         let directory = try projectDirectory(project)
         let attachments: [[String: String]] = try directory.locked {
             removeUnused(in: directory, retaining: ids)
-            return urls.compactMap { (try? store($0, in: directory))?.reference }
+            return try urls.compactMap { url in
+                if let snapshot = try? store(url, in: directory, editor: editor) { return snapshot.reference }
+                // Media and other previewable files without a chat representation
+                // can still be placed in a route. Never send their bytes to the agent.
+                guard editor, let stamp = ResourceExtractors.stamp(url),
+                      (try? ResourceExtractors.lessonFileType(url, stamp: stamp)) != nil else { return nil }
+                let id=UUID().uuidString.lowercased()
+                let name=String(ResourceExtractors.cleaned(url.lastPathComponent).prefix(180))
+                let entry=Entry(name:name,document:nil,sourcePath:url.standardizedFileURL.resolvingSymlinksInPath().path,
+                                sourceStamp:stamp,referenceOnly:true)
+                guard !name.isEmpty else { return nil }
+                try directory.write(id+".json",data:JSONEncoder().encode(entry))
+                return PlanningChatAttachment(id:id,name:name,content:.resource).reference
+            }
         }
         return ["attachments": attachments, "skipped": urls.count - attachments.count]
     }
 
-    func read(_ id: String, project: String) throws -> PlanningChatAttachment {
+    private func metadata(_ id: String, project: String) throws -> (RuntimeDirectory, Entry) {
         guard UUID(uuidString: id)?.uuidString.lowercased() == id else { throw PlanningAgentError.attachment }
         let directory = try projectDirectory(project)
         guard let metadata = try directory.read(id + ".json", maximumBytes: 128 * 1024),
               let entry = try? JSONDecoder().decode(Entry.self, from: metadata)
         else { throw PlanningAgentError.attachment }
+        return (directory, entry)
+    }
+
+    func original(_ id: String, project: String) throws -> URL {
+        let (_, entry) = try metadata(id, project: project)
+        guard let path = entry.sourcePath, let stamp = entry.sourceStamp, path.hasPrefix("/") else {
+            throw PlanningAgentError.attachment
+        }
+        let file = URL(fileURLWithPath: path)
+        guard file.standardizedFileURL.resolvingSymlinksInPath().path == path,
+              ResourceExtractors.stamp(file) == stamp else { throw PlanningAgentError.attachment }
+        return file
+    }
+
+    func read(_ id: String, project: String) throws -> PlanningChatAttachment {
+        let (directory, entry) = try metadata(id, project: project)
+        if entry.referenceOnly == true { return PlanningChatAttachment(id:id,name:entry.name,content:.resource) }
         if let document = entry.document {
             return PlanningChatAttachment(id: id, name: entry.name, content: .document(document))
         }
@@ -47,8 +81,9 @@ final class PlanningChatAttachmentStore {
         return try root.child(project)
     }
 
-    private func store(_ url: URL, in directory: RuntimeDirectory) throws -> PlanningChatAttachment {
+    private func store(_ url: URL, in directory: RuntimeDirectory, editor: Bool) throws -> PlanningChatAttachment {
         guard let stamp = ResourceExtractors.stamp(url) else { throw PlanningAgentError.attachment }
+        let path = editor ? url.standardizedFileURL.resolvingSymlinksInPath().path : nil
         let name = String(ResourceExtractors.cleaned(url.lastPathComponent).prefix(180))
         guard !name.isEmpty else { throw PlanningAgentError.attachment }
         let id = UUID().uuidString.lowercased()
@@ -70,7 +105,8 @@ final class PlanningChatAttachmentStore {
                 let filename = id + ".jpg"
                 try directory.write(filename, data: image)
                 do {
-                    try directory.write(id + ".json", data: JSONEncoder().encode(Entry(name: name, document: nil)))
+                    try directory.write(id + ".json", data: JSONEncoder().encode(
+                        Entry(name: name, document: nil, sourcePath: path, sourceStamp: editor ? stamp : nil)))
                 } catch {
                     try? directory.remove(filename)
                     throw error
@@ -81,7 +117,8 @@ final class PlanningChatAttachmentStore {
         }
         let excerpt = String(document.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12_000))
         guard !excerpt.isEmpty else { throw PlanningAgentError.attachment }
-        try directory.write(id + ".json", data: JSONEncoder().encode(Entry(name: name, document: excerpt)))
+        try directory.write(id + ".json", data: JSONEncoder().encode(
+            Entry(name: name, document: excerpt, sourcePath: path, sourceStamp: editor ? stamp : nil)))
         return PlanningChatAttachment(id: id, name: name, content: .document(excerpt))
     }
 

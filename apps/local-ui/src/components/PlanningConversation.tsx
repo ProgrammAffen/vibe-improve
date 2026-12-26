@@ -1,7 +1,7 @@
 import PlanningActivityPanel from './PlanningActivityPanel';
 import {planningMessage,planningService,type PlanningActivity} from '../planning/service';
 import {useEffect,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode,type RefObject} from 'react';
-import {ClipboardList,FileText,Image as ImageIcon,LoaderCircle,Paperclip,Send,Square,X} from 'lucide-react';
+import {ArrowDown,ClipboardList,FileText,Image as ImageIcon,LoaderCircle,Paperclip,Send,Square,X} from 'lucide-react';
 import type {PlanningAttachment,PlanningMessage,PlanningMention} from '../../../../packages/domain/planning.mjs';
 import {planningMentionTokens,planningMentionDeletion,resolvePlanningMentions,refreshPlanningMentions} from '../../../../packages/domain/planning-references.mjs';
 import type {RouteDocument} from '../../../../packages/domain/route-validation.mjs';
@@ -9,7 +9,8 @@ import {planningTargetLabel} from '../planning/references';
 import {PROVIDERS} from '../agents/domain';
 import {translate,type Language} from '../i18n';
 import GameButton from './GameButton';
-import {createImeGuard} from '../planning/input';
+import {useFollowScroll} from './useFollowScroll';
+import {createImeGuard,listenImeBeforeInput} from '../planning/input';
 import {hasDesktopResources} from '../resources/service';
 
 const ASSET=import.meta.env.BASE_URL+'assets/images/';
@@ -30,24 +31,19 @@ function MentionText({text,mentions,route,language='zh-CN'}:{text:string;mention
 function ChatFiles({files,language,disabled,onRemove}:{files:PlanningAttachment[];language:Language;disabled?:boolean;onRemove?:(id:string)=>void}){
  return <ul className="planning-chat-files" aria-label={translate(language,'对话附件','Chat attachments')}>{files.map(file=>{
   const Icon=file.kind==='image'?ImageIcon:FileText;
-  return <li key={file.id}><Icon aria-hidden="true"/><span title={file.name}>{file.name}</span>
+  const label=file.kind==='resource'?file.name+translate(language,'（仅引用）',' (reference only)'):file.name;
+  return <li key={file.id}><Icon aria-hidden="true"/><span title={label}>{label}</span>
    {onRemove&&<button type="button" disabled={disabled} aria-label={translate(language,'移除 '+file.name,'Remove '+file.name)} onClick={()=>onRemove(file.id)}><X aria-hidden="true"/></button>}
   </li>;
  })}</ul>;
 }
 export function PlanningMessages({messages,providerId,language,busy=false,workingLabel,partialReply,partialProviderId=providerId,activity,route,children,renderMessageExtra,autoFollow=true}:{messages:PlanningMessage[];providerId:string|null;language:Language;busy?:boolean;workingLabel?:string;partialReply?:string;partialProviderId?:string|null;activity?:PlanningActivity;route?:RouteDocument;children?:ReactNode;renderMessageExtra?:(message:PlanningMessage)=>ReactNode;autoFollow?:boolean}){
- const list=useRef<HTMLDivElement>(null),content=useRef<HTMLDivElement>(null);
- const bottom=()=>{if(autoFollow&&list.current)list.current.scrollTop=list.current.scrollHeight};
- useLayoutEffect(bottom);
- useEffect(()=>{
-  if(!autoFollow||!list.current||!content.current)return;
-  let frame=0;
-  const observer=new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(bottom)});
-  observer.observe(list.current);observer.observe(content.current);bottom();
-  return()=>{observer.disconnect();cancelAnimationFrame(frame)};
- },[autoFollow]);
- return <div ref={list} className="planning-message-list" role="log" aria-label={translate(language,'规划对话','Planning conversation')} aria-live="polite">
-  <div ref={content} className="planning-message-stack">
+ const {ref,contentRef,onScroll,onNewContent,followLatest,newContent}=useFollowScroll({enabled:autoFollow,resetKey:messages[0]?.id});
+ // Do not treat unrelated renders (such as typing) as new replies.
+ useLayoutEffect(onNewContent,[messages.length,messages.at(-1)?.id,messages.at(-1)?.text,partialReply,busy,onNewContent]);
+ return <div className="planning-messages-shell">
+  <div ref={ref} onScroll={onScroll} className="planning-message-list" role="log" aria-label={translate(language,'规划对话','Planning conversation')} aria-live="polite">
+   <div ref={contentRef} className="planning-message-stack">
    {messages.map(message=>{
     const author=message.provider===undefined?providerId:message.provider;
     return <article key={message.id} className={`planning-message planning-message--${message.role}`}>
@@ -71,7 +67,9 @@ export function PlanningMessages({messages,providerId,language,busy=false,workin
    </article>}
    {activity?<PlanningActivityPanel activity={activity} busy={busy} language={language} label={workingLabel}/>
     :busy&&<div className="planning-working" role="status"><LoaderCircle aria-hidden="true"/>{workingLabel??translate(language,'处理中…','Working…')}</div>}
+   </div>
   </div>
+  {newContent&&<div className="planning-new-reply"><button type="button" onClick={followLatest}><ArrowDown aria-hidden="true"/>{translate(language,'查看新回复','View new replies')}</button></div>}
  </div>;
 }
 export function PlanningComposer({language,busy,disabled,onSend,onCancel,placeholder,answeredMessage,inputRef,route,referenceRequest,attachmentProject}:{language:Language;busy:boolean;disabled?:boolean;onSend:(text:string,mentions?:PlanningMention[],attachments?:PlanningAttachment[])=>void|boolean|Promise<boolean>;onCancel:()=>void;placeholder?:string;answeredMessage?:PlanningMessage;inputRef?:RefObject<HTMLTextAreaElement|null>;route?:RouteDocument;referenceRequest?:{sequence:number;mention:PlanningMention};attachmentProject?:string}){
@@ -80,6 +78,7 @@ export function PlanningComposer({language,busy,disabled,onSend,onCancel,placeho
  const ownRef=useRef<HTMLTextAreaElement>(null),field=inputRef??ownRef,inserted=useRef(0),mirror=useRef<HTMLDivElement>(null),ime=useRef(createImeGuard()),submitting=useRef(false);
  function syncMirror(){const input=field.current,layer=mirror.current;if(!input||!layer)return;layer.style.width=input.clientWidth+'px';layer.style.transform=`translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`}
  useLayoutEffect(syncMirror,[text]);
+ useEffect(()=>{const input=field.current;if(!input)return;const remove=listenImeBeforeInput(input,ime.current);return()=>{remove();ime.current.reset()}},[field]);
  useEffect(()=>{const input=field.current;if(!input)return;const observer=new ResizeObserver(syncMirror);observer.observe(input);return ()=>observer.disconnect()},[]);
  const t=(zh:string,en:string)=>translate(language,zh,en);
  const unavailable=busy||disabled||sending||picking;
@@ -140,7 +139,7 @@ export function PlanningComposer({language,busy,disabled,onSend,onCancel,placeho
   <form className="planning-composer" onSubmit={submit}>
    {attachmentProject&&hasDesktopResources()&&<button type="button" className="planning-attach" aria-label={attachmentLabel} title={attachmentLabel}
     aria-busy={picking||undefined} disabled={unavailable} onClick={()=>void chooseAttachments()}>{picking?<LoaderCircle aria-hidden="true"/>:<Paperclip aria-hidden="true"/>}</button>}
-   <div className="planning-input-shell" aria-disabled={busy||disabled||undefined}><div className="planning-input-highlights" aria-hidden="true"><div className="planning-input-mirror" ref={mirror}><MentionText text={text+'\n'} mentions={bindings}/></div></div><textarea ref={field} onScroll={syncMirror} aria-label={placeholder??t('输入回答','Enter your reply')} placeholder={placeholder??t('输入回答…','Type your reply…')} value={text} maxLength={8000} disabled={busy||disabled} onCompositionStart={()=>ime.current.start()} onCompositionEnd={()=>ime.current.end()} onKeyUp={event=>ime.current.keyUp(event.nativeEvent)} onBlur={()=>ime.current.reset()} onChange={event=>{const value=event.target.value,tokens=planningMentionTokens(value);setText(value);setBindings(old=>{const next=old.filter(m=>tokens.includes(m.token));if(route)for(const token of tokens)if(!next.some(m=>m.token===token)){try{next.push(...resolvePlanningMentions(route,token))}catch{}}return next});setReferenceError('')}} onBeforeInput={event=>{const input=event.nativeEvent as InputEvent;if(!ime.current.active(input)&&['deleteContentBackward','deleteContentForward'].includes(input.inputType))prepareMentionDeletion(event.currentTarget,input.inputType==='deleteContentBackward'?'backward':'forward')}} onKeyDown={event=>{
+   <div className="planning-input-shell" aria-disabled={busy||disabled||undefined}><div className="planning-input-highlights" aria-hidden="true"><div className="planning-input-mirror" ref={mirror}><MentionText text={text+'\n'} mentions={bindings}/></div></div><textarea name="planning-reply" autoComplete="off" ref={field} onScroll={syncMirror} aria-label={placeholder??t('输入回答','Enter your reply')} placeholder={placeholder??t('输入回答…','Type your reply…')} value={text} maxLength={8000} disabled={busy||disabled} onCompositionStart={()=>ime.current.start()} onCompositionEnd={()=>ime.current.end()} onKeyUp={event=>ime.current.keyUp(event.nativeEvent)} onBlur={()=>ime.current.reset()} onChange={event=>{const value=event.target.value,tokens=planningMentionTokens(value);setText(value);setBindings(old=>{const next=old.filter(m=>tokens.includes(m.token));if(route)for(const token of tokens)if(!next.some(m=>m.token===token)){try{next.push(...resolvePlanningMentions(route,token))}catch{}}return next});setReferenceError('')}} onBeforeInput={event=>{const input=event.nativeEvent as InputEvent;if(!ime.current.active(input)&&['deleteContentBackward','deleteContentForward'].includes(input.inputType))prepareMentionDeletion(event.currentTarget,input.inputType==='deleteContentBackward'?'backward':'forward')}} onKeyDown={event=>{
   const input=event.nativeEvent,composing=ime.current.active(input),blocked=ime.current.keyDown(input);
   if(!composing&&(event.key==='Backspace'||event.key==='Delete'))prepareMentionDeletion(event.currentTarget,event.key==='Backspace'?'backward':'forward');
   if(event.key==='Enter'&&blocked){if(!composing)event.preventDefault();return}

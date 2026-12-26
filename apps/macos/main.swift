@@ -94,6 +94,8 @@ final class AssetServer {
             do {
                 let response = try lessonPreview(String(decoded.dropFirst("/vibe-improve/lesson-preview/".count)), headers["range"], pieces[0] == "HEAD")
                 reply(connection, code: response.code, data: response.data, headers: response.headers, stream: response.stream)
+            } catch LessonError.resourceMissing {
+                reply(connection, code: "404 Not Found", data: Data(), headers: ["X-Vibe-Resource-Status": "missing"])
             } catch { reply(connection, code: "404 Not Found", data: Data()) }
             return
         }
@@ -168,7 +170,17 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             try planning?.read(projectID:id)?["agentChoice"] as? String
         })
     }()
-    lazy var planningStore = try? PlanningStore(runtime: runtimeFiles, workspace: { [weak self] id in
+    lazy var planningStore = try? PlanningStore(runtime: runtimeFiles, editorMaterials: { [weak self] id,routeID,edits,links,write in
+        guard let library=self?.resourceLibrary else { throw PlanningError.storage }
+        do {
+            return try library.editorMaterials(id, routeID:routeID, edits:edits, links:links, commit:write != nil, attachment:{ file in
+                guard let attachments=self?.chatAttachments else { throw PlanningAgentError.attachment }
+                return try attachments.original(file,project:id)
+            },afterCommit:write)
+        } catch ResourceError.limit { throw PlanningError.materialLimit }
+        catch ResourceError.storage { throw PlanningError.storage }
+        catch is ResourceError { throw PlanningError.materialInvalid }
+    }, workspace: { [weak self] id in
         guard let store=self?.projectStore else{throw ProjectError.storage}
         return try store.projectWorkspace(for:id)
     })
@@ -195,6 +207,9 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
             do { return try library.generationReferences(id,selections:refs) }
             catch ResourceError.changed { throw PlanningError.generationStale }
+        },catalog:{ id, routeID in
+            guard let library else { return [] }
+            return try library.editorCatalog(id,routeID:routeID)
         },attachment:{ id, file in
             guard let attachments else { throw PlanningAgentError.attachment }
             return try attachments.read(file, project: id)
@@ -267,7 +282,7 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let prefs = String(decoding: prefsData, as: UTF8.self)
         let deviceNameData = try! JSONSerialization.data(withJSONObject: Host.current().localizedName ?? ProcessInfo.processInfo.hostName, options: [.fragmentsAllowed])
         let deviceName = String(decoding: deviceNameData, as: UTF8.self)
-        let script = "window.vibeNative={inlineWeb:true,inlineWebNotes:true,deviceId:'\(deviceId)',deviceName:\(deviceName),preferences:\(prefs),setPreferences:function(p){window.webkit.messageHandlers.vibeNative.postMessage({action:'preferences',value:p})},log:function(e){window.webkit.messageHandlers.vibeNative.postMessage({action:'log',value:e})},quit:function(){window.webkit.messageHandlers.vibeNative.postMessage({action:'quit'})},clock:{sample:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clock'})}},agents:{request:function(action,value){return window.webkit.messageHandlers.vibeAgents.postMessage({action:action,value:value||{}})}},projects:{request:function(action,value){return window.webkit.messageHandlers.vibeProjects.postMessage({action:action,value:value||{}})}},session:{read:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'read'})},write:function(value){return window.webkit.messageHandlers.vibeSession.postMessage({action:'write',value:value})},clear:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clear'})}}};"
+        let script = "window.vibeNative={inlineWeb:true,inlineWebNotes:true,inlineWebQuotes:true,inlineWebSideNotes:true,deviceId:'\(deviceId)',deviceName:\(deviceName),preferences:\(prefs),setPreferences:function(p){window.webkit.messageHandlers.vibeNative.postMessage({action:'preferences',value:p})},log:function(e){window.webkit.messageHandlers.vibeNative.postMessage({action:'log',value:e})},quit:function(){window.webkit.messageHandlers.vibeNative.postMessage({action:'quit'})},clock:{sample:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clock'})}},agents:{request:function(action,value){return window.webkit.messageHandlers.vibeAgents.postMessage({action:action,value:value||{}})}},projects:{request:function(action,value){return window.webkit.messageHandlers.vibeProjects.postMessage({action:action,value:value||{}})}},session:{read:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'read'})},write:function(value){return window.webkit.messageHandlers.vibeSession.postMessage({action:'write',value:value})},clear:function(){return window.webkit.messageHandlers.vibeSession.postMessage({action:'clear'})}}};"
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         inlineBrowser = InlineLessonBrowserController(host: webView, onState: { [weak view = webView] id, state in
@@ -406,6 +421,22 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             replyHandler(NSNull(), nil)
             return
         }
+        if action == "browser.inline.note.locate" {
+            guard Set(value.keys) == ["id", "recordId"],
+                  let id = value["id"] as? String, UUID(uuidString: id) != nil,
+                  let recordId = value["recordId"] as? String, recordId.utf8.count <= 128,
+                  let inlineBrowser else { replyHandler(false, nil); return }
+            inlineBrowser.locateAnnotation(id, recordId: recordId) { found in replyHandler(found, nil) }
+            return
+        }
+        if action == "browser.inline.selection" {
+            guard Set(value.keys) == ["id"], let id = value["id"] as? String, UUID(uuidString: id) != nil else {
+                replyHandler(nil, "BROWSER_INLINE_UNAVAILABLE"); return
+            }
+            if let selection = inlineBrowser?.selection(id) { replyHandler(selection, nil) }
+            else { replyHandler(NSNull(), nil) }
+            return
+        }
         if ["browser.inline.notes", "browser.inline.note.begin", "browser.inline.note.resolve"].contains(action) {
             let accepted: Bool
             switch action {
@@ -538,12 +569,18 @@ final class Application: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                               UUID(uuidString: id) != nil, UUID(uuidString: version) != nil, let preview = lessonPreview
                         else { throw LessonError.invalid }
                         result = try preview.issue(identity, ref: ResourceSelection(id: id, version: version))
+                    case "lesson.refreshResource":
+                        guard Set(value.keys) == identityKeys.union(["ref"]), let fields = value["ref"] as? [String: String],
+                              Set(fields.keys) == ["id", "version"], let id = fields["id"], let version = fields["version"],
+                              UUID(uuidString: id) != nil, UUID(uuidString: version) != nil, let library = resourceLibrary
+                        else { throw LessonError.invalid }
+                        result = try store.refreshResource(identity, ref: ResourceSelection(id: id, version: version), library: library)
                     default: throw LessonError.invalid
                     }
                 }
                 DispatchQueue.main.async { replyHandler(result, nil) }
             } catch {
-                let code = (error as? LessonError)?.rawValue ?? (error as? LessonAgentError)?.rawValue ?? (error as? PlanningAgentError)?.rawValue ?? (error as? AgentError)?.rawValue ?? LessonError.storage.rawValue
+                let code = (error as? LessonError)?.rawValue ?? (error as? ResourceError)?.rawValue ?? (error as? LessonAgentError)?.rawValue ?? (error as? PlanningAgentError)?.rawValue ?? (error as? AgentError)?.rawValue ?? LessonError.storage.rawValue
                 diagnosticLog.record("native.lesson.failed", level: "warn", resultCode: code)
                 DispatchQueue.main.async { replyHandler(nil, code) }
             }

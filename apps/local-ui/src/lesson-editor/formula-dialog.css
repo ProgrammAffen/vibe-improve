@@ -1,0 +1,193 @@
+/* Keep the editor's paper, ink and metal edges in sync with the current map. */
+.notebook-page .stone-dialog.lesson-formula {
+  --dialog-top:0px;
+  --dialog-bottom:0px;
+  --inset:clamp(14px,2.5vw,24px);
+  width:min(632px,calc(100vw - 24px));
+  padding:0;
+  border:4px solid transparent;
+  border-radius:12px;
+  background:var(--nb-paper-grain) padding-box,linear-gradient(var(--nb-paper),var(--nb-paper)) padding-box,var(--nb-rim-gradient) border-box;
+  box-shadow:0 16px 42px #0005,inset 0 0 0 1px var(--nb-line-strong);
+}
+.notebook-page .stone-dialog.lesson-formula::backdrop {background:color-mix(in srgb,var(--nb-shell-deep),transparent 38%)}
+.notebook-page .stone-dialog.lesson-formula .stone-dialog-inner {
+  max-height:calc(100dvh - 32px);
+  scroll-padding-block:64px 10px;
+  padding:0;
+  border-radius:8px;
+  font:400 14px/1.5 var(--nb-font);
+}
+.notebook-page .stone-dialog.lesson-formula h2 {
+  position:sticky;
+  inset-block-start:0;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:12px 56px 12px var(--inset);
+  margin:0;
+  background:var(--nb-band-facets) center/cover,linear-gradient(135deg,var(--nb-shell-light),var(--nb-shell));
+  color:var(--nb-light-ink);
+  border-bottom:2px solid var(--nb-rim-dark);
+  box-shadow:inset 0 1px #fff3,0 2px 6px #0002;
+  font:700 22px/1.3 var(--app-ui-font);
+  text-shadow:0 1px 2px #0006;
+}
+.notebook-page .lesson-formula h2::before {
+  content:"∑" / "";
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  background:var(--nb-facet-bevel),linear-gradient(145deg,var(--nb-rim-light),var(--nb-gold));
+  color:var(--nb-shell-deep);
+  border-radius:var(--nb-control-radius);
+  text-shadow:0 1px #fff5;
+  font:700 21px/1 Georgia,serif;
+}
+.notebook-page .stone-dialog.lesson-formula .close-button {
+  z-index:2;
+  inset:11px 13px auto auto;
+  width:36px;
+  height:36px;
+  color:var(--nb-light-ink);
+}
+.notebook-page .stone-dialog.lesson-formula .close-button:not(:disabled):is(:hover,:focus-visible) {
+  background:var(--nb-paper);
+  color:var(--nb-shell);
+}
+.lesson-formula-body {padding:18px var(--inset)}
+.lesson-formula-bar,.lesson-formula-bar > :is(span,label),.lesson-formula-layout span {
+  display:flex;
+  align-items:center;
+  gap:7px;
+}
+.lesson-formula-bar {
+  justify-content:space-between;
+  flex-wrap:wrap;
+  min-height:30px;
+  margin-bottom:8px;
+  color:var(--nb-green-dark);
+  font-weight:650;
+}
+.lesson-formula-bar svg,.lesson-formula-error svg {width:17px;height:17px;flex:none}
+.lesson-formula-layout {
+  display:flex;
+  background:var(--nb-ground);
+  box-shadow:inset 0 1px 3px #0002,0 1px 0 #fffa;
+  border-radius:7px;
+  padding:3px;
+  gap:3px;
+}
+.lesson-formula-layout label {position:relative;cursor:pointer}
+.lesson-formula-layout span {font-size:13px;line-height:1.4;padding:6px 12px;border-radius:5px;color:var(--nb-ink)}
+.lesson-formula-layout span svg {width:15px;height:15px}
+.lesson-formula-layout input {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.lesson-formula-layout input:checked + span {
+  color:var(--nb-light-ink);
+  background:linear-gradient(var(--nb-shell-light),var(--nb-shell));
+  box-shadow:inset 0 1px #fff4,0 1px 3px #0004;
+}
+.lesson-formula-layout input:focus-visible + span {text-decoration:underline;text-underline-offset:3px}
+.lesson-formula-source {
+  overflow:hidden;
+  background:color-mix(in srgb,var(--nb-paper),white 62%);
+  margin-bottom:14px;
+  border:1px solid var(--nb-muted);
+  border-radius:7px;
+  box-shadow:0 2px 0 #fff5;
+}
+.lesson-formula-symbols {
+  display:grid;
+  grid-template-columns:repeat(9,minmax(0,1fr));
+  background:linear-gradient(var(--nb-note),var(--nb-material));
+  padding:4px;
+  border-bottom:1px solid var(--nb-edge);
+}
+.lesson-formula-symbols button {
+  background:none;
+  border:0;
+  min-height:38px;
+  padding:3px;
+  color:var(--nb-ink);
+  border-radius:4px;
+  font-size:16px;
+}
+.lesson-formula-symbols button:nth-child(1) {font-size:19px}
+.lesson-formula-symbols button:nth-child(5) {font-size:14px}
+.notebook-page .lesson-formula .lesson-formula-source textarea {
+  display:block;
+  width:100%;
+  height:clamp(72px,12vh,112px);
+  border:0;
+  border-radius:0;
+  padding:12px 14px;
+  background:transparent;
+  color:var(--nb-ink);
+  resize:none;
+  font:400 16px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.notebook-page .lesson-formula .lesson-formula-source textarea:focus-visible {box-shadow:inset 3px 0 var(--nb-green-dark)}
+.lesson-formula-source textarea::placeholder {opacity:1;color:var(--nb-muted)}
+.lesson-formula-example {
+  padding:4px 8px;
+  font-size:13px;
+  color:var(--nb-green-dark);
+  background:none;
+  border:0;
+  border-radius:4px;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.notebook-page .lesson-formula .lesson-rich-math-preview {
+  display:flex;
+  min-height:clamp(86px,14vh,128px);
+  max-height:max(112px,25vh);
+  padding:14px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  font-size:21px;
+  color:var(--nb-ink);
+  border-radius:7px;
+  background:radial-gradient(color-mix(in srgb,var(--nb-green),transparent 83%) .8px,transparent 1px) center/15px 15px,var(--nb-tint);
+  box-shadow:inset 0 0 0 1px var(--nb-edge),inset 0 2px 8px #0001;
+}
+.lesson-formula .lesson-rich-math-preview > span {margin:auto}
+.lesson-formula .lesson-rich-math-preview .katex-display {margin:0}
+.lesson-formula-error {display:flex;gap:7px;align-items:center;color:var(--nb-danger);font:500 14px/1.5 var(--nb-font)}
+.lesson-formula-error:empty {display:none}
+.lesson-formula .lesson-rich-dialog-actions {
+  align-items:center;
+  padding:13px var(--inset) 16px;
+  background:color-mix(in srgb,var(--nb-note),transparent 30%);
+  border-top:1px solid var(--nb-edge);
+  gap:8px;
+}
+.notebook-page .stone-dialog.lesson-formula .lesson-rich-dialog-actions .game-button {
+  min-height:40px;
+  min-width:84px;
+  padding:8px 17px;
+  font-size:14px;
+}
+.lesson-formula-shortcut {display:flex;gap:4px;margin-inline-end:auto;color:var(--nb-muted)}
+.lesson-formula-shortcut kbd {
+  display:grid;place-items:center;min-width:24px;padding:1px 5px;
+  background:var(--nb-paper);border:1px solid var(--nb-line-strong);border-bottom-width:2px;border-radius:4px;
+  font:500 12px/1.5 var(--nb-font);
+}
+@media(hover:hover) {
+  .lesson-formula-example:hover,.lesson-formula-symbols button:hover,.lesson-formula-layout input:not(:checked) + span:hover {background:var(--nb-soft);color:var(--nb-green-dark)}
+}
+.notebook-page .lesson-formula :is(.lesson-formula-symbols button,.lesson-formula-example,.lesson-rich-math-preview):focus-visible {box-shadow:inset 0 0 0 2px var(--nb-green-dark)}
+@media(max-width:480px) {
+  .lesson-formula-shortcut {display:none}
+  .lesson-formula-layout span {padding-inline:8px}
+  .lesson-formula-symbols {grid-template-columns:repeat(5,minmax(0,1fr))}
+  .notebook-page .stone-dialog.lesson-formula .lesson-rich-dialog-actions .game-button {padding-inline:11px;min-width:0}
+}
+@media(max-height:560px) {
+  .lesson-formula-body {padding-block:10px}
+  .lesson-formula-source {margin-bottom:7px}
+  .lesson-formula .lesson-rich-dialog-actions {padding-block:8px}
+}

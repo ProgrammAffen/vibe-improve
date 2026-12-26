@@ -41,7 +41,8 @@
 .game-select-icon {flex: none; inline-size: 1.25em; block-size: 1.25em; object-fit: contain;}
 .game-select-trigger > svg {flex: none; inline-size: 1em; block-size: 1em; transition: transform 160ms ease;}
 .game-select-trigger[aria-expanded='true'] > svg {transform: rotate(180deg);}
-.game-select-trigger:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) > .game-button-art {filter: brightness(.9);}
+.game-select-trigger:not(:disabled):hover > .game-button-art {filter: var(--button-light-hover);}
+.game-select-trigger:not(:disabled):is(:focus-visible, [aria-expanded='true']) > .game-button-art {filter: brightness(.9);}
 .game-select-trigger:focus-visible .game-select-value {text-decoration: underline; text-underline-offset: .2em;}
 .game-select-trigger:disabled {opacity: .55; cursor: default;}
 .game-select-options {

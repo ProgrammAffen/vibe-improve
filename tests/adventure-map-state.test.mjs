@@ -85,6 +85,15 @@ test('required mastery counts toward route progress and has its own accessible m
   assert.match(html, /aria-label="Dependent · Current lesson"/);
 });
 
+test('map paging names the adjacent lesson even when one chapter spans three pages', () => {
+  const route = mapRoute(Array.from({length: 23}, (_, i) => mapLesson('lesson-' + i, 'Lesson ' + (i + 1))));
+  const html = renderMap(route, {initialNodeId: 'lesson-10', language: 'zh-CN'});
+  assert.match(html, /上一页<small> · 1\.7<\/small>/);
+  assert.match(html, /下一页<small> · 1\.16<\/small>/);
+  assert.match(html, /title="Lesson 7"/);
+  assert.match(html, /title="Lesson 16"/);
+});
+
 function mapRoute(nodes) {
   return {
     format: 'vibe-improve.route', schemaVersion: 2, id: 'synthetic-map-states', revision: 1,

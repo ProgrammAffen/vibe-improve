@@ -15,6 +15,8 @@ test('offline lesson builds carry PDF character maps, decoders, fonts and depend
   assert.equal(entries.find(entry => entry.name === 'pdfjs-dist').license, 'Apache-2.0');
   for (const entry of entries) for (const notice of entry.notices) assert.ok((await readFile(join(target, 'licenses', entry.name.replaceAll('/', '__'), notice))).length);
   assert.ok(entries.some(entry => entry.name === '@tiptap/extension-mathematics' && entry.license === 'MIT'));
+  assert.ok(entries.some(entry => entry.name === 'mermaid' && entry.license === 'MIT'));
+  assert.ok(entries.some(entry => entry.name === '@tiptap/extension-code-block'));
   const native = await readFile(resolve('apps/macos/main.swift'), 'utf8');
   assert.match(native, /"mjs":"text\/javascript/);
   assert.match(native, /"wasm":"application\/wasm"/);

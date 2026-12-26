@@ -1,0 +1,211 @@
+.detail-page.account-page {
+  --camp-ink: #482e19;
+  --camp-muted: #725335;
+  --camp-line: #9e6d354d;
+  --camp-green: #3e542e;
+  --camp-gold: #edc36b;
+  --camp-unit: clamp(13px, 2.1dvh, 23px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  padding: 0;
+  color: var(--camp-ink);
+  isolation:isolate;
+  overflow:hidden;
+  background:linear-gradient(#79b8cc, #ffedbe 49%, #9aab6a 71%, #6e844a);
+}
+.account-page::before {
+  z-index:-2;
+  inset:-4px;
+  background:url('/assets/images/project-grassland-scene-v2.png') 32% top / max(100%, 130dvh) 100% no-repeat;
+  filter:blur(1px) saturate(.89);
+}
+.account-page::after {
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:-1;
+  background:
+    radial-gradient(ellipse 60% 65% at 26% 48%,transparent 38%,#17393855 100%),
+    linear-gradient(0deg,#18311f59,transparent 23%);
+}
+.account-page .detail-header {inset:clamp(16px,3.4vh,40px) auto auto clamp(18px,2vw,40px)}
+.account-page .detail-header .back-home-button {min-height:44px;font-size:1rem;inline-size:fit-content;padding:9px 2.4em}
+.account-layout {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) minmax(580px, 57%);
+  align-items:center;
+  width:min(94vw, 1590px);
+  height:100%;
+  min-height:0;
+  grid-template-rows:minmax(0,1fr);
+  position:relative;
+}
+/* In the 1672 × 941 riverside illustration the traveler is centred at
+   (48.5%, 61%) and is 369px tall. Use that height as the grid item size. */
+.account-character {
+  position:relative;
+  z-index:-1;
+  align-self:center;
+  justify-self:center;
+  width:min(85%, 61dvh);
+  aspect-ratio:1;
+  margin-top:min(11dvh, 13vw);
+  pointer-events:none;
+}
+.account-character img {
+  position:absolute;
+  width:453%;
+  max-width:none;
+  left:50%;
+  top:50%;
+  transform:translate(-48.5%, -61%);
+  mask-image:linear-gradient(transparent 39.8%, black 41.4%, black 95%, transparent),
+    linear-gradient(90deg,transparent,black 10%,black 96%,transparent);
+  mask-composite:intersect;
+  filter:saturate(.86);
+}
+.account-scroll {
+  position:relative;
+  isolation:isolate;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  max-height:88dvh;
+  width:100%;
+  padding:calc(2.5rem + var(--camp-unit)) 8.6% calc(var(--camp-unit) * 2.3);
+  background:url('/assets/images/route-editor-scroll-cutout-v2.png') center / 100% 100% no-repeat,
+    linear-gradient(#f7dfb8,#efcd97) center / 85% 87% no-repeat;
+  filter:drop-shadow(2px 12px 12px #33200965);
+}
+.account-scroll h1 {
+  position:absolute;
+  top:0;left:50%;
+  transform:translate(-50%, -32%);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:.48em;
+  margin:0;
+  max-width:90%;
+  width:max-content;
+  padding:.32em 1.8em .4em;
+  background:linear-gradient(164deg, #607143 15%, #364926 72%);
+  border-block:3px solid var(--camp-gold);
+  box-shadow:inset 0 0 0 2px #344025, inset 0 -5px #1c321453;
+  clip-path:polygon(0 0,100% 0,95% 50%,100% 100%,0 100%,5% 50%);
+  color:#fff1c9;
+  text-shadow:0 2px 1px #202b16;
+  font-size:clamp(1.35rem,2vw,2rem);
+  line-height:1.35;
+  white-space:nowrap;
+}
+.account-scroll h1 svg {width:1.1em;height:1.1em;color:var(--camp-gold)}
+.account-panel {
+  min-height:0;
+  min-width:0;
+  padding:0 1.4%;
+  overflow:auto;
+  overscroll-behavior:contain;
+  line-height:1.5;
+  font-size:clamp(.95rem,1.14vw,1.16rem);
+  scrollbar-color:#8f663c transparent;
+}
+.account-panel :is(dl,dd,bdi,.device-details,.field,.field-control) {min-width:0;overflow-wrap:anywhere}
+.account-panel .text-button {
+  --plain-rest-ink:var(--camp-green);
+  display:inline-flex;
+  align-items:center;
+  gap:.45em;
+  padding:.45em .55em;
+  min-block-size:40px;
+  font-size:.9em;
+  text-decoration:none;
+}
+.account-panel :is(.text-button,.account-email) svg {width:1.1em;height:1.1em;flex:none}
+.account-panel .game-button.game-button {min-height:46px;font-size:.93em;padding-block:.65em}
+.account-panel .game-button.has-icon {padding-inline:2.65em}
+.account-identity,.account-license,.account-tools,.device-heading,.device-actions,.device-list li,.device-details,.license-expiry {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.4em .8em;
+}
+.account-identity,.account-license,.device-heading {justify-content:space-between}
+.account-identity {padding:0 0 var(--camp-unit)}
+.account-identity dl {flex:1 1 14em}
+.account-name {font-size:1.65em;line-height:1.35}
+.account-email {display:flex;align-items:center;gap:.5em;font-size:.93em;color:var(--camp-muted);margin-top:.25em}
+.account-license {
+  padding:.85em 1em;
+  background:linear-gradient(96deg,#c0853330,#f7eac044);
+  border-block:1px solid #b57d3b85;
+}
+.license-summary {display:flex;align-items:center;gap:.7em;min-width:0;color:#89421e}
+.account-license[data-valid=true] .license-summary {color:var(--camp-green)}
+.license-summary > svg {width:2.15em;height:2.15em;flex:none}
+.license-badge {font-size:1.12em}
+.license-expiry {gap:0 .35em;color:var(--camp-muted);font-size:.84em}
+.account-tools,.device-actions {margin-inline-start:auto;justify-content:flex-end;gap:.2em .5em}
+.activation-form {margin-top:1em;display:flex;flex-wrap:wrap;gap:.5em;align-items:end}
+.activation-form .field {flex:1 1 14em}
+.devices-section {margin-top:var(--camp-unit)}
+.device-heading {padding-bottom:.35em;border-bottom:2px solid #a372355e}
+.device-heading h2 {font-size:1.15em}
+.device-capacity {margin-inline-start:.7em;color:var(--camp-muted);font-size:.8em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.device-list {padding:0;margin:0;list-style:none}
+.device-list li {padding:.72em .25em;border-bottom:1px solid var(--camp-line)}
+.device-list li > svg {color:var(--camp-muted);width:1.55em;height:1.55em}
+.device-details {flex:1 1 12em;gap:.12em .65em;font-size:.98em}
+.device-details small {flex-basis:100%;color:var(--camp-muted);font-size:.84em}
+.device-current {padding:.05em .55em;border-radius:4px;color:var(--camp-green);background:#71864626;font-size:.8em}
+.account-panel .device-remove {margin-inline-start:auto;--plain-rest-ink:#8b4022;--plain-hover-bg:#f5d8c7}
+.empty-devices {padding:1em 0;color:var(--camp-muted)}
+.account-actions {display:flex;justify-content:center;margin-top:var(--camp-unit);padding:2px 0 4px}
+.signed-out-account {display:grid;justify-items:center;gap:1.5em;padding:3em 0}
+
+@media (max-width:1050px) {
+  .account-layout {width:98vw;grid-template-columns:minmax(0,1fr) minmax(0,min(66%,618px))}
+  .account-scroll {padding-inline:7.6%}
+}
+@media (max-width:760px) {
+  .account-page::before {background-size:cover;background-position:center bottom;height:155%;top:auto}
+  .account-page::after {background:linear-gradient(transparent 20%,#18311f59)}
+  .account-page .detail-header {top:12px;left:12px}
+  .account-page .detail-header .back-home-button {padding-inline:1.8em}
+  .account-layout {
+    --river-width:max(100vw, 480px);
+    --river-height:calc(var(--river-width) / 4.53 + 36px);
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    padding-top:var(--river-height);
+  }
+  .account-character {
+    position:absolute;
+    inset:0 0 auto;
+    width:100%;
+    height:var(--river-height);
+    margin:0;
+  }
+  .account-character img {
+    width:var(--river-width);
+    left:max(48.5%, 225px);
+    mask-image:linear-gradient(black 87%,transparent);
+  }
+  .account-scroll {max-height:calc(100dvh - var(--river-height) - 20px);padding-block:44px 28px}
+  .account-scroll h1 {font-size:1.15rem}
+  .account-panel {font-size:.94rem}
+  .account-license {padding:.65em}
+  .account-identity .text-button {margin-inline-start:auto}
+}
+@media (max-width:490px) {
+  .account-scroll h1 {padding-inline:1.05em}
+  .account-panel .text-button {white-space:normal;overflow-wrap:anywhere}
+  .account-panel .game-button.game-button {min-inline-size:0}
+  .account-panel .game-button.game-button .game-button-label {white-space:normal;overflow-wrap:anywhere}
+  .device-list li > svg {display:none}
+}

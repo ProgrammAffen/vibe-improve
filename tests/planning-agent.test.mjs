@@ -98,6 +98,14 @@ def respond():
   print(payload,file=sys.stderr,flush=True);sys.exit(1)
  if mode=='large':payload='x'*2200000
  if mode=='chat':payload=json.dumps({'reply':'The first chapter prepares data; the second presents results.','route':None})
+ if mode=='material-edit':
+  assert task=='edit' and 'SENSITIVE' not in json.dumps(context)
+  assert context['selection']=={'chapterId':'chapter','nodeId':'lesson'} and context['studiedNodeIds']==['read']
+  resource=context['materialCatalog'][0]
+  assert resource['name']=='exercise.md' and resource['lessonIds']==['other'] and resource['segmentCount']==3
+  assert context['materialLinks'][0]['targetId']=='chapter'
+  payload=json.dumps({'reply':'Review the attachment.','materialEdits':[{'action':'add','kind':'lesson','targetId':context['selection']['nodeId'],'id':resource['id'],'version':resource['version']}]})
+ if mode=='unsafe-edit':payload=json.dumps({'reply':'Review the attachment.','materialEdits':[{'action':'add','kind':'lesson','targetId':'lesson','path':'/private/not-allowed'}]})
  if mode in ['reply-only','failed']:payload=json.dumps({'reply':'What would you like to know about the route?'})
  if mode=='bad-edit':payload=json.dumps({'reply':'Answer','route':[]})
  if mode.startswith('encoded-'):
@@ -186,6 +194,14 @@ do{try detector.save(id,choice:"codex");check(false,"unknown cannot be authentic
 authMode="signed-out"
 do{try detector.save(id,choice:"codex");check(false,"signed out needs authentication")}catch AgentError.auth{}
 let context:[String:Any]=["projectId":id,"locale":"en","currentQuestion":"goal","questions":[["id":"goal","status":"current","fields":[String:String](),"summary":"","conversationFrom":0]],"messages":[["id":"msg-user","role":"user","questionId":"goal","text":"Learn Python"]]]
+let resourceID="22222222-2233-4455-8677-888888888888",version="33333333-2233-4455-8677-888888888888"
+var editor=context
+editor["selection"]=["chapterId":"chapter","nodeId":"lesson","other":"SENSITIVE"]
+editor["studiedNodeIds"]=["read"]
+editor["materialCatalog"]=[["id":resourceID,"version":version,"name":"/SENSITIVE/exercise.md","format":"text","segmentCount":3,"status":"ready","lessonIds":["other"],"origin":"SENSITIVE","segments":["SENSITIVE"]] as [String:Any]]
+editor["materialLinks"]=[["id":resourceID,"version":version,"kind":"chapter","targetId":"chapter","origin":"editor","path":"SENSITIVE"]]
+editor["messages"]=[["id":"msg-user","role":"user","text":"Attach the exercise to this lesson."]]
+editor["history"]=["past":["SENSITIVE"]]
 var scoped=context
 scoped["currentQuestion"]="goal";scoped["routeDraft"]=["id":"OLD_ROUTE"];scoped["proposal"]=["reply":"UNADOPTED"]
 scoped["questions"]=[["id":"goal","status":"current","fields":[:],"summary":"","missing":[],"conversationFrom":1,"answerProposal":["summary":"UNADOPTED"]]]
@@ -214,11 +230,25 @@ for provider in ["codex","claude-code","codebuddy"] {
  check(value["state"] as? String=="completed",provider+" success "+String(describing:value))
  check(calls==1 && (value["result"] as? [String:Any])?["revision"] as? Int==2)
  m.shutdown()
- for mode in ["chat"] {
-  let chat=try manager(mode,provider),job=try chat.begin(projectID:id,intent:"edit",context:context){value in check(value["reply"] is String);return ["replySaved":true]}
+ for mode in ["chat","reply-only","material-edit"] {
+  let chat=try manager(mode,provider),job=try chat.begin(projectID:id,intent:"edit",context:editor){value in
+   check(value["reply"] is String)
+   if mode=="material-edit" {
+    let edits=value["materialEdits"] as? [[String:String]]
+    check(edits==[["action":"add","kind":"lesson","targetId":"lesson","id":resourceID,"version":version]])
+   }
+   return ["replySaved":true]
+  }
   let value=try awaitJob(chat,job["id"] as! String)
   check(value["state"] as? String=="completed",provider+" chat "+String(describing:value));chat.shutdown()
  }
+}
+enum MaterialFailure:String,Error { case unavailable="PLANNING_MATERIAL_INVALID",limit="PLANNING_MATERIAL_LIMIT" }
+for code in [MaterialFailure.unavailable,.limit] {
+ let m=try manager("material-edit"),job=try m.begin(projectID:id,intent:"edit",context:editor){_ in throw code}
+ let value=try awaitJob(m,job["id"] as! String)
+ check(value["errorCode"] as? String==code.rawValue,"lost resource error code")
+ m.shutdown()
 }
 check(PlanningAgentManager.outputIdleTimeout==180,"default silence window is not three minutes")
 for provider in ["codex","claude-code","codebuddy"] {
@@ -254,8 +284,8 @@ for (mode,expected) in [("stream","completed"),("stream-activity","completed"),(
  if mode=="stream-activity"{let a=value["activity"] as! [String:Any],events=a["events"] as! [[String:Any]];check((a["thinkingCharacters"] as! Int)>0 && (a["outputCharacters"] as! Int)>0,"activity counters missing");check(events.count==60 && (events.last!["sequence"] as! Int)>60,"activity list not bounded");check(!String(describing:a).contains("SENSITIVE_REASONING"),"reasoning leaked into activity")}
  m.shutdown()
 }
-for intent in ["generate","edit"] {
- let m=try manager("reply-only","codebuddy"),job=try m.begin(projectID:id,intent:intent,context:context){_ in preconditionFailure("incomplete task shape applied")}
+for (intent,mode) in [("generate","reply-only"),("edit","unsafe-edit")] {
+ let m=try manager(mode,"codebuddy"),job=try m.begin(projectID:id,intent:intent,context:context){_ in preconditionFailure("invalid task shape applied")}
  let result=try awaitJob(m,job["id"] as! String)
  check(result["errorCode"] as? String=="PLANNING_AGENT_RESULT_REJECTED",intent+" "+String(describing:result))
  let diagnostic=result["diagnostic"] as! [String:Any]

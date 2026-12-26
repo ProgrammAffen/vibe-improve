@@ -4,6 +4,7 @@ import {Markdown} from '@tiptap/markdown';
 import {InlineMath, BlockMath} from '@tiptap/extension-mathematics';
 import {TextSelection} from '@tiptap/pm/state';
 import katex from 'katex';
+import {LessonCodeBlock} from './code-block';
 import {completeBlockMath, safeLink, trailingInlineMath} from './import-content';
 
 export const MATH_EDITOR_EVENT = 'lesson-edit-math';
@@ -127,9 +128,10 @@ const SafeMarkdownLinks = Extension.create({
   },
 });
 
-export function createRichExtensions() {
+export function createRichExtensions(codeView?: NodeViewRenderer) {
   return [
-    StarterKit.configure({link: {openOnClick: false, autolink: true, defaultProtocol: 'https', protocols: ['http', 'https'], isAllowedUri: url => /^https?:\/\//i.test(url)}, heading: {levels: [1, 2, 3]}}),
+    StarterKit.configure({codeBlock: false, link: {openOnClick: false, autolink: true, defaultProtocol: 'https', protocols: ['http', 'https'], isAllowedUri: url => /^https?:\/\//i.test(url)}, heading: {levels: [1, 2, 3]}}),
+    codeView ? LessonCodeBlock.extend({addNodeView: () => codeView}) : LessonCodeBlock,
     ConventionalInlineMath,
     ConventionalBlockMath,
     PreserveMarkdownImages,

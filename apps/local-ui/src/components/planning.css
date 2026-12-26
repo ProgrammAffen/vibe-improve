@@ -11,7 +11,7 @@
 .planning-stage .game-button.game-button{min-inline-size:0;min-block-size:44px;padding:.65em 1.4em;font-size:inherit}
 .planning-stage .game-button .game-button-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
 .planning-stage svg{flex:none}
-.planning-stage .text-button{color:#513b23;--plain-rest-ink:#513b23;--plain-hover-bg:#786547;display:inline-flex;align-items:center;justify-content:center;gap:.4em;min-inline-size:0;max-inline-size:100%;text-decoration:none}
+.planning-stage .text-button{color:#513b23;--plain-rest-ink:#513b23;--plain-hover-bg:var(--button-warm-hover);display:inline-flex;align-items:center;justify-content:center;gap:.4em;min-inline-size:0;max-inline-size:100%;text-decoration:none}
 .planning-stage .text-button svg{width:1.1em;height:1.1em}
 .planning-header{position:absolute;inset:0;pointer-events:none}
 .planning-navigation{position:absolute;display:flex;align-items:center;gap:.7cqw;top:1.7%;left:8%;z-index:1;pointer-events:auto}
@@ -87,7 +87,6 @@
 .planning-stage .planning-reanswer.text-button{padding:0;min-height:30px;font-size:.78em;flex:none}
 .planning-quick-answers{display:flex;flex-wrap:wrap;align-items:flex-start;gap:.45em;min-width:0}
 .planning-stage .planning-quick-answers>.text-button{display:inline-block;min-block-size:40px;padding:.35em .8em;border:1px solid #a9906266;border-radius:7px;background:#f8edd4;cursor:pointer;font-size:clamp(13px,.95cqw,16px);overflow:hidden;text-overflow:ellipsis}
-.planning-stage .planning-quick-answers>.text-button:not(:disabled):is(:hover,:focus-visible,:active){background:var(--plain-hover-bg);color:var(--plain-active-ink)}
 .planning-stage .planning-quick-answers>.text-button:disabled{cursor:default}
 .planning-answer-review{padding:.7em .8em;background:#e5d1a76b;border-radius:7px;display:flex;flex-direction:column;gap:.65em;flex:none}
 .planning-answer-review>h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35em .75em;font-size:.9em;color:#76613e}
@@ -117,7 +116,7 @@
 .planning-question-list:focus-visible{background:#dfc6994d}
 .planning-question-list li{flex:0 0 auto;min-height:0;display:block}
 .planning-question-list li>button{width:100%;min-height:70px;display:flex;align-items:center;gap:.75cqw;min-width:0;padding:.5cqw .9cqw;background:#fff9ef75;border:1px solid #cbb18d66;border-radius:8px;color:#49331e;text-align:left;transition:background 160ms ease,color 160ms ease;outline:none;cursor:pointer}
-.planning-question-list li>button:not(:disabled):is(:hover,:focus-visible){background:#c6b48790;color:#251a0c;outline:none}
+.planning-question-list li>button:not(:disabled):is(:hover,:focus-visible){background:var(--button-warm-hover);color:#251a0c;outline:none}
 .planning-question-list li>button:disabled{cursor:default;opacity:.7}
 .planning-question-list .is-current>button{background:#ffe6a96b;border-color:#d5a95880}
 .planning-question-state{display:grid;place-items:center;width:2em;height:2em;flex:none;color:#b7a58d}
@@ -354,3 +353,11 @@
 .planning-generation-dialog--history>.stone-dialog-inner{height:100%;overflow:hidden}
 .planning-generation-dialog--history .planning-generation-result-output[data-open]{display:flex;flex-direction:column;flex:1;min-height:0}
 .planning-generation-result-output>.planning-generation-log{width:100%;max-width:100%}
+
+/* The return-to-latest control remains independent of the scrollable log. */
+.planning-messages-shell{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;position:relative}
+.planning-new-reply{position:absolute;inset:auto 0 .6rem;display:flex;justify-content:center;pointer-events:none;z-index:1}
+.planning-new-reply>button{display:flex;align-items:center;gap:.35em;pointer-events:auto;padding:.45em .85em;background:#f4e8c9;border:1px solid #ac9063;border-radius:6px;color:#4c6339;font:inherit;font-weight:700;box-shadow:0 2px 5px #4535232b}
+.planning-new-reply>button svg{width:1em;height:1em}
+.planning-new-reply>button:hover{background:#fbf1d8}
+@media(max-width:800px){.planning-stage--intake .planning-messages-shell{flex:none}}

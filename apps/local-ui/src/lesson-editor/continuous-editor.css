@@ -1,0 +1,22 @@
+.continuous-lesson-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+  padding: 12px clamp(12px, 3vw, 44px) min(15vh, 110px);
+  box-sizing: border-box;
+  cursor: text;
+}
+.continuous-lesson-block {width: 100%; max-width: 58rem; min-width: 0; margin-inline: auto;}
+.continuous-lesson-block[hidden], .continuous-text-records:empty {display:none;}
+.continuous-lesson-block > [data-canvas-widget], .continuous-text-records {cursor: auto;}
+.continuous-prose .lesson-rich-content {
+  min-height: 1.85em;
+  padding: 0;
+  caret-color: #403221;
+  background: transparent;
+}
+.continuous-prose .lesson-rich-content:focus {background: transparent;}
+.continuous-text-heading {display:flex; align-items:center; gap:.6em; border:0; background:transparent; padding:0; color:inherit; font:inherit; font-weight:650; cursor:pointer;}
+.continuous-lesson-editor[data-focus-block] {padding:0; gap:0;}
+.continuous-lesson-editor[data-focus-block] > .continuous-lesson-block:not([hidden]) {max-width:none;}

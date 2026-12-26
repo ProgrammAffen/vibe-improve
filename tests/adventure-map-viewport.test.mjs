@@ -155,6 +155,29 @@ test('map pages use the central eighty percent across nine terrains and window s
   }
 });
 
+test('two full chapters use both sides of the board and lead into the next page at a similar height', () => {
+  const pages = createRouteMapPages(route([4, 3, 4, 3], 'map-fullscreen-fixture'));
+  assert.deepEqual(pages.map(page => [page.totalChapters, page.totalLessons]), [[2, 7], [2, 7]]);
+  for (const [width, height] of [[960, 600], [1504, 890], [2560, 1080]]) {
+    const viewport = {width, height, top: 130, bottom: 90};
+    let exit;
+    for (const source of pages) {
+      const page = projectMapPage(source, viewport).page;
+      const {area} = assertPageSafety(page, viewport, `two chapters / ${width} / ${source.pageNumber}`);
+      const markers = page.finish ? [...page.nodes, page.finish] : page.nodes;
+      const bounds = envelope(markers.flatMap(node => artworkBoxes(node, page.themeId)));
+      assert.ok(bounds.left < WIDTH * .15 && bounds.right > WIDTH * .85);
+      assert.ok(Math.abs(bounds.left - (WIDTH - bounds.right)) < WIDTH * .05);
+      if (exit) {
+        const entrance = page.nodes[0];
+        assert.ok(exit.x > WIDTH * .7 && entrance.x < WIDTH * .3);
+        assert.ok(Math.abs(exit.y - entrance.y) < (area.bottom - area.top) * .2);
+      }
+      exit = page.nodes.at(-1);
+    }
+  }
+});
+
 test('lesson-only continuation pages use the upper space without reserving an absent chapter', () => {
   const pages = createRouteMapPages(route([100], 'central-eighty-lessons-only'));
   let checked = 0;

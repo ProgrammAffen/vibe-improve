@@ -11,6 +11,8 @@ export type SpeechLocale = 'auto' | 'zh-CN' | 'en-US';
 export type ResourceItem = ResourceSelection & {
   format: 'pdf' | 'document' | 'captions' | 'audio' | 'video' | 'web' | 'file';
   name: string;
+  /** MIME of a validated lesson original; older resources may not have this metadata. */
+  mimeType?: string;
   planning: boolean;
   removed: boolean;
   status: ResourceStatus;
@@ -27,7 +29,8 @@ export type ResourceItem = ResourceSelection & {
   hasTranscript?: boolean;
 };
 export type ResourceScope = {routeId: string; nodeId: string};
-export type ResourceImport = {added: number; duplicates: number; overLimit: number; invalidLines: number[]; skipped: number; scanLimited: boolean};
+export type ResourceImport = {added: number; duplicates: number; overLimit: number; invalidLines: number[]; skipped: number; scanLimited: boolean; selected?: ResourceSelection[]; unsupportedFiles?: string[]};
+export type LessonFileKind = 'pdf' | 'image' | 'singleImage' | 'media';
 export type ResourceDraft = {id: string; items: ResourceItem[]; dirty: boolean};
 type TutorialSearchResult = {status: 'full' | 'complete'; added: number};
 export type ResourceLimits = {files: number; links: number; lessonFiles: number; lessonLinks: number};
@@ -52,8 +55,8 @@ export const resourceService = {
   library: (project: string) => request<ResourceItem[]>('library', project),
   detail: (project: string, item: ResourceSelection) => request<ResourceItem>('detail', project, {ref: resourceRef(item)}),
   limits: (project: string) => request<ResourceLimits>('limits', project),
-  addFiles: (project: string, scope?: ResourceScope) =>
-    request<ResourceImport | null>('chooseFiles', project, scopeData(scope)),
+  addFiles: (project: string, scope?: ResourceScope, fileKind?: LessonFileKind) =>
+    request<ResourceImport | null>('chooseFiles', project, {...scopeData(scope), ...(scope && fileKind ? {fileKind} : {})}),
   addLinks: (project: string, text: string, scope?: ResourceScope) => request<ResourceImport>('addLinks', project, {text, ...scopeData(scope)}),
   attachLesson: (project: string, item: ResourceSelection, scope: ResourceScope) =>
     request<ResourceImport>('attachLesson', project, {ref: resourceRef(item), scope}),
@@ -92,6 +95,8 @@ const resourceMessages: Record<string, [string, string]> = {
   RESOURCE_INVALID: ['资料操作未完成，请检查输入或重新选择。', 'Check the input or select the resource again.'],
   RESOURCE_STORAGE: ['无法读取或保存资料，请重试。', 'Could not read or save resources. Try again.'],
   RESOURCE_LIMIT: ['超出资料容量。请减少本次添加的数量或文本长度。', 'Resource limit reached. Add fewer items or shorten the input.'],
+  RESOURCE_UNSUPPORTED_FILE: ['此文件格式不受支持，未导入。请选择可预览的图片、音视频、PDF 或文本文档。', 'This file format is not supported and was not imported. Select a readable image, media, PDF, or text document.'],
+  RESOURCE_MISSING: ['原文件已丢失，在原路径找不到文件。请恢复原文件或重新添加资料。', 'The original file is missing from its saved location. Restore it or add the resource again.'],
   RESOURCE_UNAVAILABLE: ['资料已移动、变更或移除，请重新添加。', 'The resource moved, changed or was removed. Add it again.'],
   RESOURCE_SELECTION_CHANGED: ['资料或章节已更新，请重新打开后继续。', 'The source or chapter changed. Reopen it to continue.'],
   RESOURCE_SEARCH_UNAVAILABLE: ['本次未能完成联网搜索，可使用已有资料继续。', 'Online search could not finish. You can continue with your current resources.'],
@@ -105,7 +110,11 @@ export function resourceMessage(cause: unknown, language: Language): string {
   return translate(language, ...(resourceMessages[code] ?? resourceMessages.RESOURCE_STORAGE));
 }
 
-export function useResourceList(projectId: string, scope?: ResourceScope) {
+export function isResourceMissing(cause: unknown): boolean {
+  return /\b(?:LESSON_)?RESOURCE_MISSING\b/.test(String(cause));
+}
+
+export function useResourceList(projectId: string, scope?: ResourceScope, revision?: number) {
   const enabled = hasDesktopResources();
   const [items, setItems] = useState<ResourceItem[]>([]);
   const [limits, setLimits] = useState<ResourceLimits>();
@@ -131,7 +140,7 @@ export function useResourceList(projectId: string, scope?: ResourceScope) {
     setError(undefined);
     if (enabled) void refresh().catch(() => {});
     return () => {reading.current += 1;};
-  }, [enabled, refresh]);
+  }, [enabled, refresh, revision]);
   useEffect(() => {
     if (!enabled) return;
     let current = true;

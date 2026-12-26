@@ -1,0 +1,60 @@
+{
+  "name": "edit-resources",
+  "task": "edit",
+  "input": {
+    "locale": "zh-CN",
+    "routeDraft": {
+      "format": "vibe-improve.route",
+      "schemaVersion": 2,
+      "id": "route_example",
+      "revision": 3,
+      "title": "读懂销售报表",
+      "locale": "zh-CN",
+      "sourceLanguage": "zh-CN",
+      "chapters": [{
+        "id": "tables",
+        "title": "读取表格",
+        "stageGoal": "读取并检查数据类型。",
+        "nodes": [{
+          "id": "csv",
+          "title": "识别列类型",
+          "objectives": [{"id": "types", "description": "找出存成文字的金额。"}],
+          "prerequisites": [],
+          "estimatedMinutes": 30
+        }]
+      }]
+    },
+    "selection": {"chapterId": "tables", "nodeId": "csv"},
+    "studiedNodeIds": [],
+    "materialCatalog": [{
+      "id": "11111111-2233-4455-8677-888888888888",
+      "version": "22222222-2233-4455-8677-888888888888",
+      "name": "样表.csv",
+      "format": "text",
+      "status": "attachment",
+      "segmentCount": 0,
+      "lessonIds": []
+    }],
+    "materialLinks": [{
+      "id": "11111111-2233-4455-8677-888888888888",
+      "version": "22222222-2233-4455-8677-888888888888",
+      "kind": "chapter",
+      "targetId": "tables",
+      "origin": "editor"
+    }],
+    "messages": [{
+      "role": "user",
+      "text": "把章里的样表移到本节，再把附件和 https://example.org/csv 加到本节。",
+      "attachments": [{"id": "33333333-2233-4455-8677-888888888888", "name": "练习.md", "kind": "document"}]
+    }]
+  },
+  "response": {
+    "reply": "建议把《样表.csv》从「读取表格」移到「识别列类型」，并在这一节加入《练习.md》和网页链接。",
+    "materialEdits": [
+      {"action": "remove", "kind": "chapter", "targetId": "tables", "id": "11111111-2233-4455-8677-888888888888", "version": "22222222-2233-4455-8677-888888888888"},
+      {"action": "add", "kind": "lesson", "targetId": "csv", "id": "11111111-2233-4455-8677-888888888888", "version": "22222222-2233-4455-8677-888888888888"},
+      {"action": "add", "kind": "lesson", "targetId": "csv", "attachmentId": "33333333-2233-4455-8677-888888888888"},
+      {"action": "add", "kind": "lesson", "targetId": "csv", "url": "https://example.org/csv"}
+    ]
+  }
+}

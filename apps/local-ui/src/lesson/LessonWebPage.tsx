@@ -1,51 +1,17 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {ExternalLink, LoaderCircle, RotateCw, StickyNote} from 'lucide-react';
+import {ExternalLink, LoaderCircle, MessageCircle, RotateCw, StickyNote} from 'lucide-react';
 import {translate, type Language} from '../i18n';
+import type {LessonNoteTools, LessonSource} from './types';
 import {safeLink} from '../lesson-editor/import-content';
-import {readWebNoteRequest, webNotes, type WebAnnotations} from './web-notes';
+import {ReaderSizeButton, type ReaderFocusProps} from './LessonReaderTools';
+import {useReaderVisibility} from './useReaderVisibility';
+import {readInlineGeometry, type InlineGeometry} from './inline-web-geometry';
+import './lesson-readers.css';
+import {readWebNoteRequest, readWebQuoteRequest, readWebSideNoteRequest, webSelectionSource, webNotes, type WebAnnotations} from './web-notes';
 
-type Rect = {x: number; y: number; width: number; height: number};
-type Edges = {left: number; top: number; right: number; bottom: number};
-type Geometry = {frame: Rect; clip: Rect; viewport: {width: number; height: number}};
 type WebPageState = 'loading' | 'ready' | 'failed';
 const stateEvent = 'vibe-inline-browser-state';
 const noteEvent = 'vibe-inline-note';
-const emptyClip: Rect = {x: 0, y: 0, width: 0, height: 0};
-const clippingOverflow = /^(auto|scroll|hidden|clip|overlay)$/;
-const coveringUI = '.game-select-options, .notebook-insert-menu, .notebook-toast';
-
-function intersect(a: Edges, b: Edges): Edges {
-  return {left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom)};
-}
-
-function hasArea(rect: Edges) {
-  return rect.right - rect.left >= 1 && rect.bottom - rect.top >= 1;
-}
-
-function readGeometry(slot: HTMLElement): Geometry {
-  const box = slot.getBoundingClientRect();
-  const viewport = {width: window.innerWidth, height: window.innerHeight};
-  const frame = {x: box.left, y: box.top, width: box.width, height: box.height};
-  let clip = intersect(box, {left: 0, top: 0, right: viewport.width, bottom: viewport.height});
-  const hidden = {frame, clip: emptyClip, viewport};
-  if (document.hidden || !hasArea(clip) || slot.closest('[inert], [aria-hidden="true"], [data-inline-web-paused]') || document.querySelector('dialog[open]')) return hidden;
-
-  // Native content must not cover the notebook toolbar, its scrollbar, or the chat column.
-  for (let parent = slot.parentElement; parent; parent = parent.parentElement) {
-    const style = getComputedStyle(parent);
-    const clipsX = clippingOverflow.test(style.overflowX), clipsY = clippingOverflow.test(style.overflowY);
-    if (!clipsX && !clipsY) continue;
-    const outer = parent.getBoundingClientRect();
-    const left = outer.left + parent.clientLeft, top = outer.top + parent.clientTop;
-    clip = intersect(clip, {
-      left: clipsX ? left : clip.left, right: clipsX ? left + parent.clientWidth : clip.right,
-      top: clipsY ? top : clip.top, bottom: clipsY ? top + parent.clientHeight : clip.bottom,
-    });
-    if (!hasArea(clip)) return hidden;
-  }
-  if (Array.from(document.querySelectorAll(coveringUI)).some(element => hasArea(intersect(clip, element.getBoundingClientRect())))) return hidden;
-  return {frame, viewport, clip: {x: clip.left, y: clip.top, width: clip.right - clip.left, height: clip.bottom - clip.top}};
-}
 
 // Share listeners across all web cards, including notebooks with many links.
 type Watch = (slot: HTMLElement, sync: () => void) => () => void;
@@ -72,7 +38,7 @@ function createWatcher(): Watch {
     resize.observe(document.documentElement);
     mutations.observe(document.body, {
       subtree: true, childList: true, characterData: true, attributes: true,
-      attributeFilter: ['open', 'class', 'style', 'inert', 'hidden', 'aria-hidden', 'data-inline-web-paused'],
+      attributeFilter: ['open', 'class', 'style', 'inert', 'hidden', 'aria-hidden', 'data-inline-web-paused', 'data-lesson-theme'],
     });
     window.addEventListener('scroll', schedule, {capture: true, passive: true});
     window.addEventListener('resize', schedule);
@@ -107,37 +73,54 @@ function nativeBrowser() {
   return window.vibeNative.projects;
 }
 
-export default function LessonWebPage({url, title, language, showOpenOriginal = true, annotations}: {
+// The native selection toolbar sits above the external page. Source its palette
+// from the trusted notebook, independently of the website's styles.
+function selectionPalette(slot: HTMLElement) {
+  const style = getComputedStyle(slot);
+  const color = (name: string) => style.getPropertyValue('--nb-' + name).trim();
+  const colors = {top: color('shell-light'), bottom: color('shell'), accent: color('gold-light-solid'), ink: color('light-ink')};
+  return Object.values(colors).every(value => /^#[0-9a-f]{6}$/i.test(value)) ? colors : undefined;
+}
+
+export default function LessonWebPage({url, title, language, showOpenOriginal = true, annotations, noteTools, expanded, onExpand, onQuote}: ReaderFocusProps & {
   url: string;
   title?: string;
   language: Language;
   showOpenOriginal?: boolean;
   annotations?: WebAnnotations;
+  noteTools?: LessonNoteTools;
+  onQuote?: (source: LessonSource) => void;
 }) {
   const t = (zh: string, en: string) => translate(language, zh, en);
   const address = safeLink(url);
   const native = nativeBrowser();
   const desktop = typeof window === 'undefined' ? undefined : window.vibeNative?.projects;
-  const canAnnotate = !!(native && annotations && window.vibeNative?.inlineWebNotes === true);
-  const slot = useRef<HTMLDivElement>(null);
-  const session = useRef<{beginNote: () => void; syncNotes: () => void} | null>(null);
+  const sideNotes = !!(native && noteTools && window.vibeNative?.inlineWebSideNotes);
+  const canAnnotate = sideNotes || !!(native && annotations && window.vibeNative?.inlineWebNotes === true);
+  const canQuote = !!(native && onQuote && window.vibeNative?.inlineWebQuotes);
+  const target = noteTools?.target;
+  const {ref:slot,visited,activate}=useReaderVisibility(expanded || !!target);
+  const session = useRef<{beginNote: () => void; quoteSelection: () => void; syncNotes: () => void; locate: (id: string) => Promise<boolean>} | null>(null);
   const [state, setState] = useState<WebPageState>('loading');
   const [attempt, setAttempt] = useState(0);
   const [noteHint, setNoteHint] = useState(false);
   const [noteVersion, setNoteVersion] = useState(0);
   const [originalError, setOriginalError] = useState<string | null>(null);
-  const records = annotations?.records;
-  const notes = useMemo(() => canAnnotate && records ? webNotes(records) : [], [canAnnotate, records]);
-  const noteProps = useRef({annotations, language, notes});
-  noteProps.current = {annotations, language, notes};
+  const records = sideNotes ? noteTools?.records : annotations?.records;
+  const notes = useMemo(() => canAnnotate && records ? webNotes(records, sideNotes) : [], [canAnnotate, records, sideNotes]);
+  const noteProps = useRef({annotations, language, notes, onQuote, noteTools});
+  noteProps.current = {annotations, language, notes, onQuote, noteTools};
 
   useEffect(() => {
     const element = slot.current;
-    if (!element || !native || !address) return;
+    if (!visited || !element || !native || !address) return;
     const bridge = native;
     const id = crypto.randomUUID();
+    const notebook = element.closest<HTMLElement>('[data-lesson-theme]');
+    let theme = notebook?.dataset.lessonTheme;
+    let selectionColors = selectionPalette(element);
     let active = true;
-    let lastVisible: Geometry | undefined;
+    let lastVisible: InlineGeometry | undefined;
     let lastUpdate = '';
     let rejected = false;
     let registered = false;
@@ -151,17 +134,32 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
       if (value?.id === id && ['loading', 'ready', 'failed'].includes(value.state)) setState(value.state);
     }
     function syncNotes() {
-      if (!active || !registered || rejected || !canAnnotate || savingNote) return;
+      if (!active || !registered || rejected || !(canAnnotate || canQuote) || savingNote) return;
       const {language, notes} = noteProps.current;
-      const key = JSON.stringify({language, notes});
+      const key = JSON.stringify({language, notes, selectionColors});
       if (key === lastNotes) return;
       lastNotes = key;
-      void bridge.request('browser.inline.notes', {id, language, notes}).catch(() => {
+      void bridge.request('browser.inline.notes', {
+        id, language, notes, ...(selectionColors && {selectionColors}), ...(canQuote && {canQuote: true}),
+        ...(sideNotes && {sideNotes: true}),
+      }).catch(() => {
         if (lastNotes === key) lastNotes = '';
       });
     }
     async function onNote(event: Event) {
-      const request = readWebNoteRequest((event as CustomEvent).detail, id);
+      const detail = (event as CustomEvent).detail;
+      if (!active || rejected) return;
+      const selected = canQuote && readWebQuoteRequest(detail, id);
+      if (selected) { setNoteHint(false); noteProps.current.onQuote?.(selected); return; }
+      if (sideNotes) {
+        const action = readWebSideNoteRequest(detail, id, noteProps.current.notes);
+        if (!action) return;
+        setNoteHint(false);
+        if (action.action === 'createNote') noteProps.current.noteTools?.onCreate(action.source);
+        else noteProps.current.noteTools?.onOpen(action.recordId);
+        return;
+      }
+      const request = readWebNoteRequest(detail, id);
       const commit = noteProps.current.annotations?.commit;
       if (!request || !commit || !active || rejected || savingNote) return;
       savingNote = true;
@@ -178,6 +176,18 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     }
     const page = {
       syncNotes,
+      async locate(recordId: string) {
+        if (!registered || rejected || !active) return false;
+        return await bridge.request('browser.inline.note.locate', {id, recordId}) === true;
+      },
+      async quoteSelection() {
+        if (!registered || rejected) return;
+        let source: LessonSource | undefined;
+        try {source = webSelectionSource(await bridge.request('browser.inline.selection', {id}));} catch { /* The tab may have closed. */ }
+        if (!active) return;
+        setNoteHint(!source);
+        if (source) noteProps.current.onQuote?.(source);
+      },
       beginNote() {
         if (!registered || rejected || savingNote) return;
         void bridge.request('browser.inline.note.begin', {id})
@@ -187,10 +197,15 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     };
     session.current = page;
     window.addEventListener(stateEvent, onState);
-    if (canAnnotate) window.addEventListener(noteEvent, onNote);
+    if (canAnnotate || canQuote) window.addEventListener(noteEvent, onNote);
     const unwatch = watchSlot(element, () => {
       if (!active || rejected || !element.isConnected) return;
-      const geometry = readGeometry(element);
+      if (theme !== notebook?.dataset.lessonTheme) {
+        theme = notebook?.dataset.lessonTheme;
+        selectionColors = selectionPalette(element);
+        syncNotes();
+      }
+      const geometry = readInlineGeometry(element);
       if (geometry.clip.width > 0) lastVisible = geometry;
       else if (!lastVisible) return; // Defer creating the native view until it can be read.
       else geometry.frame = lastVisible.frame;
@@ -212,13 +227,43 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
       active = false;
       if (session.current === page) session.current = null;
       window.removeEventListener(stateEvent, onState);
-      if (canAnnotate) window.removeEventListener(noteEvent, onNote);
+      if (canAnnotate || canQuote) window.removeEventListener(noteEvent, onNote);
       unwatch();
       if (lastVisible) void native.request('browser.inline.remove', {id}).catch(() => {});
     };
-  }, [address, attempt, canAnnotate, native]);
+  }, [address, attempt, canAnnotate, canQuote, native, sideNotes, visited]);
 
   useEffect(() => {session.current?.syncNotes();}, [language, notes, noteVersion]);
+
+  useEffect(() => {
+    if (!target) return;
+    const {recordId, request, source} = target;
+    let cancelled = false;
+    let retry: number;
+    const finish = (found: boolean) => {
+      const tools = noteProps.current.noteTools;
+      if (cancelled || tools?.target?.request !== request) return;
+      cancelled = true;
+      window.clearTimeout(timeout);
+      window.clearTimeout(retry);
+      tools.onLocate(request, found);
+    };
+    const timeout = window.setTimeout(() => finish(false), 15000);
+    const locate = async (remaining: number) => {
+      const anchor = noteProps.current.notes.find(note => note.id === recordId)?.anchor;
+      if (!sideNotes || !address || state === 'failed' || !source.web || !anchor ||
+          anchor.url !== source.web.url || anchor.quote !== source.quote ||
+          anchor.prefix !== source.web.prefix || anchor.suffix !== source.web.suffix) return finish(false);
+      if (state !== 'ready') return;
+      // WebKit reports readiness on commit, before the isolated script and DOM are necessarily ready.
+      const found = await session.current?.locate(recordId).catch(() => false);
+      if (cancelled) return;
+      if (found || !remaining) finish(!!found);
+      else retry = window.setTimeout(() => locate(remaining - 1), 220);
+    };
+    void locate(8);
+    return () => {cancelled = true; window.clearTimeout(timeout); window.clearTimeout(retry);};
+  }, [address, attempt, sideNotes, state, target?.request, target?.recordId]);
 
   if (!address) return <p className="notebook-muted">{t('网页地址不可用。', 'This web address is unavailable.')}</p>;
   const original = (
@@ -238,7 +283,7 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
     </>
   );
   if (!native) return original;
-  return <section className="notebook-web-page" aria-label={title || t('网页资料', 'Web resource')}>
+  return <section onFocusCapture={activate} className="notebook-web-page" data-expanded={!!expanded} aria-label={title || t('网页资料', 'Web resource')}>
     <div className="notebook-web-slot" ref={slot} data-state={state} aria-busy={state === 'loading'}>
       {state === 'loading' && <p className="notebook-loading" role="status"><LoaderCircle aria-hidden="true" />{t('正在加载网页…', 'Loading page…')}</p>}
       {state === 'failed' && <div className="notebook-web-failure">
@@ -248,12 +293,18 @@ export default function LessonWebPage({url, title, language, showOpenOriginal = 
         </button>
       </div>}
     </div>
-    {canAnnotate && state === 'ready' && <div className="notebook-web-note-tools">
-      <button type="button" className="notebook-inline-action" onClick={() => session.current?.beginNote()}>
+    <div className="notebook-web-note-tools">
+      <ReaderSizeButton {...{language,expanded,onExpand}} />
+      {canQuote && state === 'ready' && <button type="button" className="notebook-inline-action"
+        onMouseDown={event => event.preventDefault()} onClick={() => session.current?.quoteSelection()}>
+        <MessageCircle aria-hidden="true" />{t('就选段提问', 'Ask about selection')}
+      </button>}
+      {canAnnotate && state === 'ready' && <button type="button" className="notebook-inline-action"
+        onMouseDown={event => event.preventDefault()} onClick={() => session.current?.beginNote()}>
         <StickyNote aria-hidden="true" />{t('网页笔记', 'Page note')}
-      </button>
+      </button>}
       {noteHint && <small role="status">{t('先选中网页里的文字。', 'Select text on the page first.')}</small>}
-    </div>}
-    {showOpenOriginal && original}
+      {showOpenOriginal && original}
+    </div>
   </section>;
 }

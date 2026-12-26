@@ -38,6 +38,29 @@ for line in sys.stdin:
    return json.dumps({'status':'ok','reply':reply,'result':result,'missing':[]})
   payload=interview('Continue',{'questionId':ctx.get('currentQuestion','goal'),'summary':'','fields':{},'evidence':[],'unresolved':['What outcome?'],'complete':False}) if mode!='invalid' else 'invalid output'
   if mode=='chat':payload='{"reply":"The route prepares data and then explains results.","route":null}'
+  if mode in ['add-materials','remove-materials','locked-material']:
+   ch=ctx['routeDraft']['chapters'][0]; node=ch['nodes'][0]
+   assert ctx['selection']=={'chapterId':ch['id'],'nodeId':node['id']}
+   assert all('origin' not in item and 'segments' not in item for item in ctx['materialCatalog'])
+   op={'action':'add','kind':'lesson','targetId':node['id']}
+   if mode=='add-materials':
+    assert not ctx['studiedNodeIds'] and not ctx['materialLinks']
+    resource=ctx['materialCatalog'][0]
+    assert resource['lessonIds']==[node['id']] and resource['format']=='web'
+    file=ctx['messages'][-1]['attachments'][0]
+    assert file['name']=='selected.txt'
+    operations=[dict(op,action='remove',id=resource['id'],version=resource['version']),
+      dict(op,kind='chapter',targetId=ch['id'],id=resource['id'],version=resource['version']),
+      dict(op,url='https://example.com/tutorial'),dict(op,attachmentId=file['id'])]
+    payload=json.dumps({'reply':'Move the existing resource and add the file and URL.','materialEdits':operations})
+   if mode=='remove-materials':
+    assert len(ctx['materialLinks'])==3 and len(ctx['materialCatalog'])==3
+    old=next(link for link in ctx['materialLinks'] if link['kind']=='lesson')
+    edited=ctx['routeDraft'];edited['title']='Combined edit'
+    payload=json.dumps({'reply':'Update title and detach.','route':edited,'materialEdits':[dict(op,action='remove',id=old['id'],version=old['version'])]})
+   if mode=='locked-material':
+    assert node['id'] in ctx['studiedNodeIds']
+    payload=json.dumps({'reply':'Try a locked lesson','materialEdits':[dict(op,url='https://example.com/blocked')]})
   if mode=='target':
    ctx=json.loads(m['params']['input'][0]['text'].split('CONTEXT_JSON_DATA:\n',1)[1]);target=ctx['messages'][-1]['target'];ch=next(ch for ch in ctx['routeDraft']['chapters'] if ch['id']==target['chapterId']);assert any(n['id']==target['nodeId'] for n in ch['nodes'])
    payload=json.dumps({'reply':'This lesson is the requested scope.','route':None})
@@ -82,7 +105,12 @@ let workspace=base.appendingPathComponent("Workspace"),runtime=try RuntimeDirect
 try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:true)
 let manualID="proj_12345678-1234-4234-8234-123456789abc",aiID="proj_12345678-1234-4234-8234-123456789abd",retiredID="proj_12345678-1234-4234-8234-123456789abe"
 func workspaceFor(_ id:String)throws->URL{workspace}
-let routes=try RoutePreparationStore(runtime:runtime,validatorURL:routeURL,workspace:workspaceFor),store=try PlanningStore(runtime:runtime,validatorURL:planningURL,workspace:workspaceFor)
+let materials=try ResourceLibrary(runtime:runtime,project:{_ in})
+let files=try PlanningChatAttachmentStore(runtime:runtime)
+let routes=try RoutePreparationStore(runtime:runtime,validatorURL:routeURL,workspace:workspaceFor)
+let store=try PlanningStore(runtime:runtime,validatorURL:planningURL,editorMaterials:{id,route,edits,links,write in
+ try materials.editorMaterials(id,routeID:route,edits:edits,links:links,commit:write != nil,attachment:{try files.original($0,project:id)},afterCommit:write)
+},workspace:workspaceFor)
 let agents=try AgentManager(runtime:runtime,resolver:{_ in URL(fileURLWithPath:"/synthetic/cli")},runner:{_,args,_ in
  if args==["auth","status","--json"]{return AgentCommandResult(status:1,text:"{\\"loggedIn\\":false}",diagnostic:"",timedOut:false)}
  return AgentCommandResult(status:0,text:args==["--version"] ? "0.165.0":"Logged in using ChatGPT",diagnostic:"",timedOut:false)
@@ -93,7 +121,8 @@ let runner=PlanningAgentManager(agents:agents,idleTimeout:3,prepare:{id in
  let launch=try AgentSessionLaunch(provider:provider,projectID:id,executable:URL(fileURLWithPath:"/usr/bin/python3"),arguments:[fixture,mode],workspace:workspace,environment:ProcessInfo.processInfo.environment)
  return AgentSessionPreparation(projectID:id,provider:provider,launch:launch)
 })
-let bridge=PlanningCoordinator(store:store,routes:routes,agents:agents,runner:runner)
+let bridge=PlanningCoordinator(store:store,routes:routes,agents:agents,runner:runner,
+ catalog:{try materials.editorCatalog($0,routeID:$1)},attachment:{try files.read($1,project:$0)})
 func call(_ action:String,_ id:String,_ extra:[String:Any]=[:])throws->[String:Any]{var value=extra;value["projectId"]=id;guard let result=try bridge.request(action,value:value) as? [String:Any] else{throw PlanningError.invalid};return result}
 func rev(_ value:[String:Any])->Int{value["revision"] as! Int}
 func awaitJob(_ id:String,_ job:String,_ pollBridge:Bool=true)throws->[String:Any]{
@@ -104,10 +133,72 @@ func awaitJob(_ id:String,_ job:String,_ pollBridge:Bool=true)throws->[String:An
 do{_ = try call("planning.enter",manualID,["locale":"en","mode":"manual"]);check(false,"unconfirmed choice allowed")}catch PlanningError.incomplete{}
 _ = try routes.confirmAgent(projectID:manualID);try agents.save(manualID,choice:"manual")
 var manual=try call("planning.enter",manualID,["locale":"en","mode":"manual"])
-check(manual["step"] as? String=="editor")
+check(manual["step"] as? String=="editor" && manual["provider"] is NSNull,"no-agent project should remain manual")
+let assistedEditorID="proj_12345678-1234-4234-8234-123456789abf"
+_ = try routes.confirmAgent(projectID:assistedEditorID)
+try agents.save(assistedEditorID,choice:"codex")
+var assistedEditor=try call("planning.enter",assistedEditorID,["locale":"en","mode":"manual"])
+check(assistedEditor["step"] as? String=="editor" && assistedEditor["provider"] as? String=="codex","manual route lost the project agent")
+check((assistedEditor["messages"] as! [Any]).isEmpty && assistedEditor["pending"]==nil && ((assistedEditor["routeDraft"] as! [String:Any])["chapters"] as! [Any]).isEmpty,"manual entry began planning")
+assistedEditor=try call("planning.options",assistedEditorID,["options":["model":"synthetic","effort":"medium"],"expectedRevision":rev(assistedEditor)])
+let reopenedEditor=try call("planning.enter",assistedEditorID,["locale":"en","mode":"manual"])
+check(rev(reopenedEditor)==rev(assistedEditor) && (reopenedEditor["agentOptions"] as? [String:String])?["effort"]=="medium","manual re-entry reset model options")
+mode="chat"
+let editorQuestion=try call("planning.begin",assistedEditorID,["intent":"edit","text":"How should I start?","expectedRevision":rev(reopenedEditor)])
+check(try awaitJob(assistedEditorID,editorQuestion["id"] as! String)["state"] as? String=="completed","empty manual route could not use the editor assistant")
+let answeredEditor=try call("planning.read",assistedEditorID)
+check((answeredEditor["messages"] as! [[String:Any]]).last?["provider"] as? String=="codex" && answeredEditor["step"] as? String=="editor","assistant reply went to intake")
+check(try JSONSerialization.data(withJSONObject:answeredEditor["routeDraft"]!,options:.sortedKeys)==JSONSerialization.data(withJSONObject:reopenedEditor["routeDraft"]!,options:.sortedKeys),"assistant chat changed the manual draft")
+mode="success"
 var route=try JSONSerialization.jsonObject(with:Data(contentsOf:sampleURL)) as! [String:Any]
 route["schemaVersion"]=2;route["id"]=(manual["routeDraft"] as! [String:Any])["id"]
 var chapters=route["chapters"] as! [[String:Any]];for index in chapters.indices{chapters[index]["stageGoal"]="Complete this capability milestone"};route["chapters"]=chapters
+do {
+ let id=assistedEditorID,routeID=(answeredEditor["routeDraft"] as! [String:Any])["id"] as! String
+ var draft=route;draft["id"]=routeID;draft["title"]=""
+ var state=try call("planning.save",id,["route":draft,"expectedRevision":rev(answeredEditor)])
+ let scope=ResourceScope(routeId:routeID,nodeId:"define-a-question")
+ let selection=["chapterId":"questions","nodeId":scope.nodeId]
+ _ = try materials.addLinks(id,text:"https://example.com/manual",scope:scope)
+ let file=base.appendingPathComponent("selected.txt")
+ try Data("Synthetic handout".utf8).write(to:file)
+ let added=try files.add([file],project:id,retaining:[],editor:true)
+ let fileID=(added["attachments"] as! [[String:String]])[0]["id"]!
+ func send(_ task:String)throws {
+  mode=task
+  var request:[String:Any]=["intent":"edit","text":task,"selection":selection,"expectedRevision":rev(state)]
+  if task=="add-materials" { request["attachmentIds"]=[fileID] }
+  let job=try call("planning.begin",id,request)
+  let result=try awaitJob(id,job["id"] as! String)
+  check(result["state"] as? String=="completed",task+" "+(result["errorCode"] as? String ?? ""))
+  state=try call("planning.read",id)
+ }
+ func travel(_ action:String)throws{state=try call("planning."+action,id,["expectedRevision":rev(state)])}
+ func attached()->Int{PlanningStore.materialLinks(state,routeID:routeID).count}
+ do{_ = try call("planning.begin",id,["intent":"edit","text":"bad","selection":["chapterId":"wrong"],"expectedRevision":rev(state)]);check(false,"invalid selection allowed")}catch PlanningError.target{}
+ try send("add-materials")
+ let proposal=state["proposal"] as! [String:Any]
+ check((proposal["materialEdits"] as? [[String:String]])?.count==4 && attached()==0,"missing material-only proposal")
+ check(try materials.list(id,scope:nil,all:true).count==1,"preview imported a resource")
+ try travel("proposal.discard")
+ check(try materials.list(id,scope:scope).count==1,"discard detached the manual attachment")
+ try send("add-materials")
+ try travel("proposal.apply")
+ check(attached()==3 && state["proposal"]==nil,"adoption did not apply all resource changes")
+ check(try materials.list(id,scope:scope).isEmpty,"manual attachment was not moved")
+ check(try materials.list(id,scope:nil,all:true).count==3,"resources not imported")
+ try travel("undo")
+ check(attached()==0,"undo left links behind")
+ check(try materials.list(id,scope:scope).count==1,"undo failed to restore direct attachment")
+ try travel("redo")
+ check(attached()==3,"redo failed")
+ try send("remove-materials")
+ try travel("proposal.apply")
+ check(attached()==2 && (state["routeDraft"] as! [String:Any])["title"] as? String=="Combined edit","combined proposal did not apply")
+ try travel("undo")
+ check(attached()==3 && (state["routeDraft"] as! [String:Any])["title"] as? String=="","combined undo split the proposal")
+ mode="success"
+}
 manual=try call("planning.save",manualID,["route":route,"expectedRevision":rev(manual)])
 do{_ = try call("planning.save",manualID,["route":route,"expectedRevision":0]);check(false,"stale save accepted")}catch PlanningError.conflict{}
 let learningRoute=manual["routeDraft"] as! [String:Any]
@@ -481,6 +572,11 @@ mode="locked-proposal"
 let blockedProposal=try call("planning.begin",manualID,["intent":"edit","text":"Change the lesson now","expectedRevision":rev(learned)])
 check(try awaitJob(manualID,blockedProposal["id"] as! String)["errorCode"] as? String=="PLANNING_STUDIED_LESSON_LOCKED","AI could propose a change to a started lesson")
 learned=try call("planning.read",manualID)
+mode="locked-material"
+let lockedMaterial=try call("planning.begin",manualID,["intent":"edit","text":"Attach to this lesson","selection":["chapterId":"questions","nodeId":"define-a-question"],"expectedRevision":rev(learned)])
+check(try awaitJob(manualID,lockedMaterial["id"] as! String)["errorCode"] as? String=="PLANNING_STUDIED_LESSON_LOCKED","AI could attach to a studied lesson")
+learned=try call("planning.read",manualID)
+mode="locked-proposal"
 let learnedPreparation=try routes.read(projectID:manualID)
 do{_ = try call("planning.import.remove",manualID,["expectedRouteRevision":rev(learnedPreparation),"expectedPlanningRevision":rev(learned)]);check(false,"studied imported route was removed")}catch PlanningError.studiedLessonLocked{}
 check(rev(try routes.read(projectID:manualID))==rev(learnedPreparation),"a denied import removal modified route preparation")
@@ -499,12 +595,17 @@ let editorSwitched=try call("planning.provider",manualID,["provider":"codebuddy"
 check(editorSwitched["step"] as? String=="editor" && editorSwitched["confirmedRevision"] as? Int==beforeEditorSwitch["confirmedRevision"] as? Int,"editor switch invalidated route confirmation")
 check(try JSONSerialization.data(withJSONObject:editorSwitched["routeDraft"]!,options:.sortedKeys)==routeBytes,"editor switch changed the route")
 let manualEntry=try call("planning.enter",manualID,["locale":"en","mode":"manual"])
-check(try manualEntry["provider"] is NSNull && agents.choice(manualID) as? String=="codebuddy","manual entry erased the saved project agent")
+check(try manualEntry["provider"] as? String=="codebuddy" && agents.choice(manualID) as? String=="codebuddy" && rev(manualEntry)==rev(editorSwitched),"manual entry lost the editor agent")
+let legacyManual=try store.setProvider(projectID:manualID,provider:nil,expectedRevision:rev(manualEntry))
+let restoredEditor=try call("planning.enter",manualID,["locale":"en","mode":"manual","expectedRevision":rev(legacyManual)])
+check(restoredEditor["provider"] as? String=="codebuddy" && restoredEditor["step"] as? String=="editor","legacy manual draft did not restore the saved agent")
+check(try JSONSerialization.data(withJSONObject:restoredEditor["routeDraft"]!,options:.sortedKeys)==routeBytes,"agent restoration changed the route")
 try bridge.saveProjectAgent(manualID,choice:"manual")
 check(try agents.choice(manualID) as? String=="manual","original agent selection screen could not replace an inline choice")
 runner.shutdown();print("PASS native planning coordinator revisions, trusted choices, resume, import, cancellation, failure and job retirement")
 `);
-  const result=spawnSync('/usr/bin/swiftc',['-module-cache-path','tmp/cache/swift','-framework','JavaScriptCore','apps/macos/RuntimeDirectory.swift','apps/macos/AgentManager.swift','apps/macos/CodeBuddyAdapter.swift','apps/macos/RoutePreparationStore.swift','apps/macos/PlanningStore.swift','apps/macos/PlanningPromptPackResources.swift','apps/macos/PlanningPromptPack.swift','apps/macos/PlanningAgent.swift', 'apps/macos/PlanningGeneration.swift','apps/macos/PlanningCoordinator.swift',source,'-o',binary],{encoding:'utf8',timeout:210_000});
+  const native=['RuntimeDirectory','AgentManager','CodeBuddyAdapter','RoutePreparationStore','PlanningStore','PlanningPromptPackResources','PlanningPromptPack','PlanningAgent','PlanningGeneration','PlanningCoordinator','ResourceLibrary','ResourceExtractors','ResourceMedia','PublicResourceWeb','ResourceWhisper','PlanningChatAttachmentStore'];
+  const result=spawnSync('/usr/bin/swiftc',['-module-cache-path','tmp/cache/swift','-framework','JavaScriptCore',...native.map(file=>'apps/macos/'+file+'.swift'),source,'-o',binary],{encoding:'utf8',timeout:210_000});
   assert.equal(result.status,0,result.stderr);
   const run=spawnSync(binary,[join(dir,'Data'),planning,route,sample,fixture],{encoding:'utf8',timeout:30_000});
   assert.equal(run.status,0,run.stderr+run.stdout);assert.match(run.stdout,/PASS native planning coordinator/);

@@ -11,6 +11,31 @@ export function roundMapCorners(page:MapPage,height:number,amount:number):MapPag
       derivative:t>0&&t<1?-amount*6*t*(1-t)*Math.sign(y/height-.5)*2/(height*.35):0};
   };
   const point=(p:Point):Point=>({x:WIDTH/2+(p.x-WIDTH/2)*strength(p.y).value,y:p.y});
+  return bendGuide(page,point,(p,dx,dy)=>{
+    const profile=strength(p.y);
+    return {x:dx*profile.value+(p.x-WIDTH/2)*profile.derivative*dy,y:dy};
+  });
+}
+
+// Keep the full width of the guide. Only bend the two ends into the clear
+// side corridors, easing to the original curve across the middle of the map.
+type Fit = {scale:number;offset:number};
+export function fitMapWings(page:MapPage,left:Fit,right:Fit,edge:number):MapPage {
+  const profile=(p:Point)=>{
+    const fit=p.x<WIDTH/2?left:right;
+    const distance=Math.min(p.x,WIDTH-p.x);
+    const span=WIDTH*.145;
+    const t=Math.min(1,Math.max(0,1-(distance-edge)/span));
+    const weight=t*t*(3-2*t),change=fit.offset+(fit.scale-1)*p.y;
+    return {shift:weight*change,dy:1+weight*(fit.scale-1),dx:change*6*t*(1-t)*(p.x<WIDTH/2?-1:1)/span};
+  };
+  return bendGuide(page,p=>({x:p.x,y:p.y+profile(p).shift}),(p,dx,dy)=>{
+    const warp=profile(p);
+    return {x:dx,y:dy*warp.dy+dx*warp.dx};
+  });
+}
+
+function bendGuide(page:MapPage,point:(p:Point)=>Point,tangent:(p:Point,dx:number,dy:number)=>Point):MapPage {
   const paths=(source:readonly TrailSegment[])=>source.flatMap(path=>{
     const length=Math.hypot(path.control1.x-path.start.x,path.control1.y-path.start.y)+
       Math.hypot(path.control2.x-path.control1.x,path.control2.y-path.control1.y)+Math.hypot(path.end.x-path.control2.x,path.end.y-path.control2.y);
@@ -21,8 +46,7 @@ export function roundMapCorners(page:MapPage,height:number,amount:number):MapPag
         y:u**3*path.start.y+3*u*u*t*path.control1.y+3*u*t*t*path.control2.y+t**3*path.end.y};
       const dx=3*(u*u*(path.control1.x-path.start.x)+2*u*t*(path.control2.x-path.control1.x)+t*t*(path.end.x-path.control2.x));
       const dy=3*(u*u*(path.control1.y-path.start.y)+2*u*t*(path.control2.y-path.control1.y)+t*t*(path.end.y-path.control2.y));
-      const profile=strength(p.y);
-      return {point:point(p),tangent:{x:dx*profile.value+(p.x-WIDTH/2)*profile.derivative*dy,y:dy}};
+      return {point:point(p),tangent:tangent(p,dx,dy)};
     };
     return Array.from({length:count},(_,index)=>{
       const a=at(index/count),b=at((index+1)/count),third=1/(count*3);

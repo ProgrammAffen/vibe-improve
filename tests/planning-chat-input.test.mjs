@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 await mkdir('tmp/checks/chat-input-2026-11-04',{recursive:true});const dir=await mkdtemp('tmp/checks/chat-input-2026-11-04/input-'),file=resolve(dir,'input.mjs');
 await build({entryPoints:['apps/local-ui/src/planning/input.ts'],bundle:true,platform:'node',format:'esm',outfile:file});
-const {createImeGuard}=await import(pathToFileURL(file).href);
+const {createImeGuard,listenImeBeforeInput}=await import(pathToFileURL(file).href);
 const enter=(overrides={})=>({key:'Enter',keyCode:13,isComposing:false,...overrides});
 
 test('plain Enter is available for sending and ordinary typing does not enter IME mode',()=>{
@@ -35,4 +35,32 @@ test('pointer confirmation does not leave Enter permanently blocked',()=>{
 
 test('blur clears composition state and IME editing is distinguishable from ordinary deletion',()=>{
  const guard=createImeGuard(()=>0);guard.start();assert.equal(guard.active({key:'Backspace',isComposing:false}),true);guard.end();guard.keyDown(enter());guard.reset();assert.equal(guard.active(),false);assert.equal(guard.keyDown(enter()),false);assert.equal(guard.active({key:'Delete',isComposing:false}),false);
+});
+
+
+test('native beforeinput blocks only the spurious line break, never the IME text itself',()=>{
+ const guard=createImeGuard(()=>0),target=new EventTarget(),detach=listenImeBeforeInput(target,guard);
+ const input=(type,composing=false)=>Object.assign(new Event('beforeinput',{cancelable:true}),{inputType:type,isComposing:composing});
+ const allowed=(type,composing=false)=>target.dispatchEvent(input(type,composing));
+ guard.start();assert.equal(guard.keyDown(enter({isComposing:true})),true);
+ assert.equal(allowed('insertCompositionText',true),true);
+ assert.equal(allowed('insertParagraph',true),false);
+ guard.end();assert.equal(allowed('insertFromComposition'),true);
+ assert.equal(allowed('insertText'),true,'the English candidate must still commit');
+ assert.equal(allowed('insertLineBreak'),false);
+ guard.keyUp(enter());assert.equal(guard.keyDown(enter({shiftKey:true})),false);
+ assert.equal(allowed('insertLineBreak'),true,'a separate Shift+Enter is allowed to insert a newline');
+ guard.keyUp(enter());assert.equal(guard.keyDown(enter()),false);
+ guard.start();guard.end();assert.equal(allowed('insertParagraph'),false);
+ detach();assert.equal(allowed('insertParagraph'),true,'unmounted controls no longer intercept input');
+});
+
+test('confirmation keyup before compositionend allows the next distinct Enter and still blocks a late native newline',()=>{
+ let now=8;const guard=createImeGuard(()=>now);
+ guard.start();assert.equal(guard.keyDown(enter({isComposing:true})),true);
+ guard.keyUp(enter());guard.end();
+ let prevented=false;
+ assert.equal(guard.beforeInput({inputType:'insertParagraph',preventDefault(){prevented=true}}),true);assert.equal(prevented,true);
+ now+=5;assert.equal(guard.keyDown(enter()),false);
+ assert.equal(guard.beforeInput({inputType:'insertParagraph',preventDefault(){assert.fail('independent Enter was suppressed')}}),false);
 });

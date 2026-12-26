@@ -3,7 +3,7 @@ import {targetShape,validatePlanningTarget,validatePlanningMentions} from './pla
 import {GENERATION_POLICY,validateGenerationDraft,generationDraftMatches,generationRouteHash,generationEqual} from './planning-generation-draft.mjs';
 import {CONSISTENCY_VERSION,QUESTION_FIELDS,acceptedAnswer,planningFacts,planningFactsHash,consistencyReady,validateConsistencyAssessment,materializeAccepted,dirtyConsistency,bumpBackground,applyAssessment} from './planning-consistency.mjs';
 import {DEFAULT_QUESTION_IDS,QUESTION_IDS,LEGACY_QUESTION_IDS} from './planning-questions.mjs';
-import {materialKey,materialTargetExists,retainRouteMaterials,validMaterialLink,validResourceSnapshot,validRouteMaterials} from './route-materials.mjs';
+import {editMaterialLinks,materialKey,materialTargetExists,retainRouteMaterials,validMaterialEdits,validMaterialLink,validResourceSnapshot,validRouteMaterials} from './route-materials.mjs';
 import {routeEditHash} from './route-changes.mjs';
 export {DEFAULT_QUESTION_IDS,QUESTION_IDS,questionLabel,questionText,questionHelp,questionExample} from './planning-questions.mjs';
 export {validatePlanningTarget} from './planning-references.mjs';
@@ -56,7 +56,20 @@ function keepHistory(state,history){
   while(true){try{bounded(history,2_097_152);break}catch(error){if(error.message!=='PLANNING_TOO_LARGE')throw error;if(history.past.length)history.past.shift();else if(history.future.length)history.future.shift();else throw error}}
   state.history=history;delete state.undoRoute;
 }
-function rememberRoute(state){const history=editorHistory(state);if(state.routeDraft)history.past.push(clone(state.routeDraft));history.future=[];keepHistory(state,history)}
+function editorSnapshot(state,route,edits){
+  const snapshot=clone(state.routeDraft);
+  if(edits){
+    const {sets,inverse}=editMaterialLinks(state,route,edits);
+    state.routeMaterials=sets;
+    snapshot.materialEdits=inverse;
+  }
+  return snapshot;
+}
+function rememberRoute(state,route,edits){
+  const history=editorHistory(state);
+  if(state.routeDraft)history.past.push(editorSnapshot(state,route,edits));
+  history.future=[];keepHistory(state,history);
+}
 function addMessage(state,message){
   if(state.messages.length>=128)fail('PLANNING_LIMIT');
   if(state.messages.some(item=>item.id===message.id))fail('PLANNING_CONFLICT');
@@ -231,14 +244,16 @@ export function validatePlanning(value){
   }
   const ids=new Set();
   for(const message of value.messages){
-    if(!keys(message,['id','role','text','createdAt','questionId','target','mentions','provider','attachments','routeEdit','editOutcome'],['id','role','text','createdAt'])||!token(message.id)||ids.has(message.id)||!['user','assistant'].includes(message.role)||!string(message.text,8000)||!date(message.createdAt)||(message.questionId!==undefined&&!QUESTION_IDS.includes(message.questionId))||(message.target!==undefined&&(message.role!=='user'||message.questionId!==undefined||message.mentions!==undefined||!targetShape(message.target))))fail();
+    if(!keys(message,['id','role','text','createdAt','questionId','target','mentions','selection','provider','attachments','routeEdit','editOutcome'],['id','role','text','createdAt'])||!token(message.id)||ids.has(message.id)||!['user','assistant'].includes(message.role)||!string(message.text,8000)||!date(message.createdAt)||(message.questionId!==undefined&&!QUESTION_IDS.includes(message.questionId))||(message.target!==undefined&&(message.role!=='user'||message.questionId!==undefined||message.mentions!==undefined||!targetShape(message.target))))fail();
+    if(message.selection!==undefined&&(message.role!=='user'||message.questionId!==undefined||!targetShape(message.selection)))fail();
     if(message.provider!==undefined&&(message.role!=='assistant'||(message.provider!==null&&!providers.includes(message.provider))))fail();
     if(message.mentions!==undefined){if(message.role!=='user'||message.questionId!==undefined)fail();validatePlanningMentions(undefined,message.text,message.mentions,false)}
     if(message.attachments!==undefined&&(message.role!=='user'||!validPlanningAttachments(message.attachments)))fail();
     if(message.editOutcome!==undefined&&(message.role!=='assistant'||message.questionId!==undefined||message.routeEdit!==undefined||message.editOutcome!=='no-changes'))fail();
     if(message.routeEdit!==undefined){
       const edit=message.routeEdit,hash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
-      if(message.role!=='assistant'||message.questionId!==undefined||!keys(edit,['routeId','requestRevision','beforeRevision','afterRevision','beforeHash','afterHash'],['routeId','requestRevision','beforeRevision'])||!token(edit.routeId)||edit.routeId.length>64||!integer(edit.requestRevision)||edit.requestRevision>value.revision||!integer(edit.beforeRevision,1,1_000_000))fail();
+      if(message.role!=='assistant'||message.questionId!==undefined||!keys(edit,['routeId','requestRevision','beforeRevision','afterRevision','beforeHash','afterHash','materialEdits'],['routeId','requestRevision','beforeRevision'])||!token(edit.routeId)||edit.routeId.length>64||!integer(edit.requestRevision)||edit.requestRevision>value.revision||!integer(edit.beforeRevision,1,1_000_000))fail();
+      if(edit.materialEdits!==undefined&&!validMaterialEdits(edit.materialEdits))fail();
       if(edit.afterRevision!==undefined&&(!integer(edit.afterRevision,1,1_000_000)||edit.afterRevision<=edit.beforeRevision))fail();
       if(edit.beforeHash!==undefined&&!hash(edit.beforeHash)||edit.afterHash!==undefined&&(edit.afterRevision===undefined||!hash(edit.afterHash)))fail();
     }
@@ -262,11 +277,30 @@ export function validatePlanning(value){
   if(value.routeDraft)validateEditorDraft(value.routeDraft);
   if(value.importedOriginal)validateRoute(value.importedOriginal);
   if(value.undoRoute)validateEditorDraft(value.undoRoute);
-  if(value.history){const h=value.history;if(!keys(h,['past','future'])||!Array.isArray(h.past)||!Array.isArray(h.future)||h.past.length+h.future.length>20)fail();bounded(h,2_097_152);for(const route of [...h.past,...h.future])validateEditorDraft(route)}
+  if(value.history){
+    const h=value.history;
+    if(!keys(h,['past','future'])||!Array.isArray(h.past)||!Array.isArray(h.future)||h.past.length+h.future.length>20)fail();
+    bounded(h,2_097_152);
+    for(const {materialEdits,...route} of [...h.past,...h.future]){
+      validateEditorDraft(route);
+      if(materialEdits!==undefined&&!validMaterialEdits(materialEdits,true))fail();
+    }
+  }
   if(value.step==='editor'&&!value.routeDraft)fail();
   if(value.confirmedRevision!==undefined){if(!integer(value.confirmedRevision,1,1_000_000)||!value.routeDraft||value.routeDraft.revision!==value.confirmedRevision)fail();try{validateRoute(value.routeDraft)}catch{fail()}}
   if(value.pending&&(!keys(value.pending,['id','kind','baseRevision','questionId','backgroundEpoch','factsHash','prefill'],['id','kind','baseRevision','questionId'])||!requestToken(value.pending.id)||!['interview','generate','edit','consistency'].includes(value.pending.kind)||value.pending.baseRevision!==value.revision||!(value.pending.questionId===null||QUESTION_IDS.includes(value.pending.questionId))||(value.pending.kind==='edit')!==(value.step==='editor')||(value.pending.kind==='interview')!==(value.pending.questionId!==null)||value.pending.prefill!==undefined&&(value.pending.prefill!==true||value.pending.kind!=='interview')||value.pending.backgroundEpoch!==undefined&&!integer(value.pending.backgroundEpoch)||value.pending.factsHash!==undefined&&(typeof value.pending.factsHash!=='string'||!/^[a-f0-9]{64}$/.test(value.pending.factsHash))))fail();
-  if(value.proposal){const p=value.proposal;if(!keys(p,['route','reply','baseRevision','routeRevision'])||!string(p.reply,8000)||!integer(p.baseRevision)||p.baseRevision>value.revision||!integer(p.routeRevision,1,1_000_000)||!value.routeDraft||p.routeRevision!==value.routeDraft.revision||p.route?.id!==value.routeDraft.id)fail();try{validateRoute(p.route)}catch{fail()}if(p.route.schemaVersion!==2)fail()}
+  if(value.proposal){
+    const p=value.proposal;
+    if(!keys(p,['route','reply','baseRevision','routeRevision','materialEdits'],['route','reply','baseRevision','routeRevision'])||
+       !string(p.reply,8000)||!integer(p.baseRevision)||p.baseRevision>value.revision||!integer(p.routeRevision,1,1_000_000)||
+       !value.routeDraft||p.routeRevision!==value.routeDraft.revision||p.route?.id!==value.routeDraft.id||
+       p.route.locale!==value.routeDraft.locale||p.route.sourceLanguage!==value.routeDraft.sourceLanguage)fail();
+    validateEditorDraft(p.route);
+    if(p.materialEdits!==undefined){
+      if(!validMaterialEdits(p.materialEdits))fail();
+      editMaterialLinks(value,p.route,p.materialEdits);
+    }
+  }
   return value;
 }
 export function parseInterviewResult(text){
@@ -298,19 +332,24 @@ export function beginInterviewPrefill(state,requestId,expectedRevision){
 export function validPlanningAttachments(value){
   return Array.isArray(value)&&value.length>=1&&value.every(ref=>
     keys(ref,['id','name','kind'])&&typeof ref.id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(ref.id)&&
-    string(ref.name,240)&&['image','document'].includes(ref.kind))&&new Set(value.map(ref=>ref.id)).size===value.length;
+    string(ref.name,240)&&['image','document','resource'].includes(ref.kind))&&new Set(value.map(ref=>ref.id)).size===value.length;
 }
 
-export function appendUser(state,text,messageId,requestId,expectedRevision,now=new Date().toISOString(),target,mentions,attachments){
+export function appendUser(state,text,messageId,requestId,expectedRevision,now=new Date().toISOString(),target,mentions,attachments,selection){
   expectRevision(state,expectedRevision);idle(state);if(!state.provider||!string(text,8000)||!token(messageId)||!requestToken(requestId)||!date(now))fail();
   if(target!=null){if(state.step!=='editor'||mentions!=null)fail('PLANNING_TARGET_UNAVAILABLE');validatePlanningTarget(state.routeDraft,target)}
   if(mentions!=null){if(state.step!=='editor')fail('PLANNING_TARGET_UNAVAILABLE');validatePlanningMentions(state.routeDraft,text,mentions)}
-  if(attachments!==undefined&&!validPlanningAttachments(attachments))fail();
-  const last=state.messages.at(-1),retry=state.step==='editor'&&last?.role==='user'&&!last.questionId&&last.text===text.trim()&&sameRoute(last.target??null,target??null)&&sameRoute(last.mentions??[],mentions??[])&&sameRoute(last.attachments??[],attachments??[]);
+  if(selection!=null){if(state.step!=='editor')fail('PLANNING_TARGET_UNAVAILABLE');validatePlanningTarget(state.routeDraft,selection)}
+  if(attachments!=null&&(!validPlanningAttachments(attachments)||state.step!=='editor'&&attachments.some(file=>file.kind==='resource')))fail();
+  const last=state.messages.at(-1),retry=state.step==='editor'&&last?.role==='user'&&!last.questionId&&last.text===text.trim()&&
+    sameRoute(last.target??null,target??null)&&sameRoute(last.mentions??[],mentions??[])&&sameRoute(last.attachments??[],attachments??[])&&
+    sameRoute(last.selection??null,selection??null);
   if(state.messages.length>=(retry?128:127))fail('PLANNING_LIMIT');if(state.revision>=999_998)fail('PLANNING_CONFLICT');
   const next=clone(state),questionId=next.step==='intake'?intakeCurrentQuestion(next):null;materializeAccepted(next);
   if(next.step==='intake'){const q=next.questions.find(q=>q.id===questionId);if(!q||q.status==='complete')fail('PLANNING_INCOMPLETE');next.currentQuestion=q.id;delete q.answerProposal;delete q.baselineOptions;q.status='current';if(next.routeDraft?.chapters.length)next.intakeChanged=true;}
-  if(!retry)addMessage(next,{id:messageId,role:'user',text:text.trim(),createdAt:now,...(next.step==='intake'?{questionId}:target?{target:clone(target)}:mentions?.length?{mentions:clone(mentions)}:{}),...(attachments?{attachments:clone(attachments)}:{})});
+  if(!retry)addMessage(next,{id:messageId,role:'user',text:text.trim(),createdAt:now,
+    ...(next.step==='intake'?{questionId}:target?{target:clone(target)}:mentions?.length?{mentions:clone(mentions)}:{}),
+    ...(attachments?{attachments:clone(attachments)}:{}),...(selection?{selection:clone(selection)}:{})});
   next.revision++;next.pending={id:requestId,kind:next.step==='editor'?'edit':'interview',baseRevision:next.revision,questionId:next.step==='intake'?questionId:null,...(next.step==='intake'?{backgroundEpoch:next.backgroundEpoch,factsHash:planningFactsHash(next)}:{})};
   return validatePlanning(bounded(next));
 }
@@ -604,22 +643,29 @@ export function setRouteMaterial(state,routeId,link,add,expectedRevision){
   const index=existing.findIndex(item=>materialKey(item)===materialKey(link));
   if(add?index>=0:index<0)return state;
   if(add&&(link.origin!=='editor'||existing.length>=1024))fail('PLANNING_LIMIT');
-  const links=add?[...existing,clone(link)]:existing.filter((_,position)=>position!==index);
   const next=clone(state);
-  next.routeMaterials=[...(next.routeMaterials??[]).filter(entry=>entry.routeId!==routeId),{routeId,links}];
+  rememberRoute(next,state.routeDraft,[{...link,action:add?'add':'remove',name:link.id}]);
+  delete next.proposal;
   return progressed(next);
 }
 export function applyEdit(state,result,requestId,baseRevision,now=new Date().toISOString()){
-  pending(state,requestId,baseRevision,'edit');if(!keys(result,['reply','route'],['reply'])||!string(result.reply,8000)||!state.routeDraft||!date(now))fail('PLANNING_RESPONSE_INVALID');
-  let modified=false;
+  pending(state,requestId,baseRevision,'edit');
+  if(!keys(result,['reply','route','materialEdits'],['reply'])||!string(result.reply,8000)||!state.routeDraft||!date(now))fail('PLANNING_RESPONSE_INVALID');
+  const route=result.route??state.routeDraft;
   if(result.route!=null){
-    try{validateRoute(result.route)}catch{fail('PLANNING_ROUTE_INVALID')}
-    if(result.route.schemaVersion!==2||result.route.id!==state.routeDraft.id||result.route.locale!==state.routeDraft.locale||result.route.sourceLanguage!==state.routeDraft.sourceLanguage)fail('PLANNING_ROUTE_INVALID');
-    modified=!sameRoute({...result.route,revision:state.routeDraft.revision},state.routeDraft);
+    try{validateEditorDraft(route)}catch{fail('PLANNING_ROUTE_INVALID')}
+    if(route.id!==state.routeDraft.id||route.locale!==state.routeDraft.locale||route.sourceLanguage!==state.routeDraft.sourceLanguage)fail('PLANNING_ROUTE_INVALID');
   }
+  const edits=result.materialEdits??[];
+  if(!Array.isArray(edits)||result.materialEdits===null||(edits.length&&!validMaterialEdits(edits)))fail('PLANNING_RESPONSE_INVALID');
+  const attachments=new Set(state.messages.at(-1)?.attachments?.map(file=>file.id));
+  if(edits.some(edit=>edit.attachmentId&&!attachments.has(edit.attachmentId)))fail('PLANNING_RESPONSE_INVALID');
+  const materials=edits.length?{materialEdits:clone(edits)}:{};
+  const modified=edits.length>0||!sameRoute({...route,revision:state.routeDraft.revision},state.routeDraft);
   const next=clone(state);
-  if(modified)next.proposal={route:clone(result.route),reply:result.reply,baseRevision,routeRevision:state.routeDraft.revision};
-  addMessage(next,{id:'assistant_'+requestId,role:'assistant',text:result.reply,createdAt:now,...(modified?{routeEdit:{routeId:state.routeDraft.id,requestRevision:baseRevision,beforeRevision:state.routeDraft.revision,beforeHash:routeEditHash(state.routeDraft)}}:{editOutcome:'no-changes'})});delete next.pending;
+  if(modified)next.proposal={route:clone(route),reply:result.reply,baseRevision,routeRevision:state.routeDraft.revision,...materials};
+  addMessage(next,{id:'assistant_'+requestId,role:'assistant',text:result.reply,createdAt:now,...(modified?{routeEdit:{routeId:state.routeDraft.id,requestRevision:baseRevision,beforeRevision:state.routeDraft.revision,beforeHash:routeEditHash(state.routeDraft),...materials}}:{editOutcome:'no-changes'})});
+  delete next.pending;
   return modified?changed(next):progressed(next);
 }
 export function agentRouteDiagnostics(state,route){
@@ -672,13 +718,26 @@ export function confirmRoute(state,expectedRevision){
 }
 export function applyProposal(state,expectedRevision){
   expectRevision(state,expectedRevision);idle(state);if(!state.proposal||!state.routeDraft||state.proposal.routeRevision!==state.routeDraft.revision)fail('PLANNING_CONFLICT');
-  const route=state.proposal.route,next=saveEditor(state,route,expectedRevision);
+  const next=clone(state),{route,materialEdits}=next.proposal;
+  rememberRoute(next,route,materialEdits);
+  next.routeDraft=route;
+  next.routeDraft.revision=state.routeDraft.revision+1;
+  delete next.proposal;
   const message=next.messages.find(message=>message.routeEdit?.requestRevision===state.proposal.baseRevision);
   if(message){message.routeEdit.afterRevision=next.routeDraft.revision;message.routeEdit.afterHash=routeEditHash(next.routeDraft)}
-  return validatePlanning(next);
+  return changed(next);
 }
 export function discardProposal(state,expectedRevision){expectRevision(state,expectedRevision);idle(state);const next=clone(state);delete next.proposal;return changed(next)}
-function travelEditor(state,expectedRevision,forward){expectRevision(state,expectedRevision);idle(state);const history=editorHistory(state),from=forward?history.future:history.past,to=forward?history.past:history.future;if(!from.length||!state.routeDraft)fail();const next=clone(state),route=from.pop();to.push(clone(state.routeDraft));keepHistory(next,history);next.routeDraft=route;next.routeDraft.revision=state.routeDraft.revision+1;delete next.proposal;return changed(next)}
+function travelEditor(state,expectedRevision,forward){
+  expectRevision(state,expectedRevision);idle(state);
+  const history=editorHistory(state),from=forward?history.future:history.past,to=forward?history.past:history.future;
+  if(!from.length||!state.routeDraft)fail();
+  const next=clone(state),{materialEdits,...route}=from.pop();
+  if(materialEdits&&route.id!==state.routeDraft.id)fail('PLANNING_CONFLICT');
+  to.push(editorSnapshot(next,route,materialEdits));
+  keepHistory(next,history);next.routeDraft=route;next.routeDraft.revision=state.routeDraft.revision+1;
+  delete next.proposal;return changed(next);
+}
 export function undoEditor(state,expectedRevision){return travelEditor(state,expectedRevision,false)}
 export function redoEditor(state,expectedRevision){return travelEditor(state,expectedRevision,true)}
 

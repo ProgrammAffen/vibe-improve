@@ -1,8 +1,9 @@
 import {emptyLessonWorkspace, nextLessonWorkspace, recoverLessonWorkspace, resetLessonWorkspace, validateLessonIdentity, validateLessonWorkspace} from '../../../../packages/domain/lesson-workspace.mjs';
 import type {ResourceSelection} from '../../../../packages/domain/planning.mjs';
 import {browserProjectTransaction, withProjectLock} from '../planning/browser-store';
-import {resourceRef} from '../resources/service';
+import {resourceRef, type ResourceItem} from '../resources/service';
 import type {LessonIdentity, LessonWorkspace} from './types';
+import {lessonPreviewKind} from './lesson-text-preview';
 
 export type LessonPreview = {url: string; mimeType: string; name: string};
 let database: Promise<IDBDatabase> | undefined;
@@ -101,7 +102,18 @@ async function preview(identity: LessonIdentity, ref: ResourceSelection): Promis
   if (!result || typeof result.url !== 'string' || typeof result.mimeType !== 'string' || typeof result.name !== 'string') throw new Error('LESSON_PREVIEW_UNAVAILABLE');
   // Local content must come from this app's current loopback origin; web links are not fetched here.
   const url = new URL(result.url, location.href);
-  if (result.mimeType === 'text/uri-list' ? !['https:', 'http:'].includes(url.protocol) : url.origin !== location.origin || !url.pathname.startsWith('/vibe-improve/lesson-preview/')) throw new Error('LESSON_PREVIEW_UNAVAILABLE');
+  if (lessonPreviewKind(result.mimeType) === 'web' ? !['https:', 'http:'].includes(url.protocol) : url.origin !== location.origin || !url.pathname.startsWith('/vibe-improve/lesson-preview/')) throw new Error('LESSON_PREVIEW_UNAVAILABLE');
   return {...result, url: url.href};
 }
-export const lessonService = {read, save, preview};
+async function refreshResource(identity: LessonIdentity, ref: ResourceSelection): Promise<ResourceItem> {
+  validateLessonIdentity(identity);
+  if (!window.vibeNative?.projects) throw new Error('LESSON_DESKTOP_REQUIRED');
+  // Only the original resource identity crosses the bridge. The host finds
+  // and verifies its already-authorized local path and creates the new version.
+  const result = await window.vibeNative.projects.request('lesson.refreshResource', {...identity, ref: resourceRef(ref)}) as ResourceItem;
+  if (!result || typeof result.id !== 'string' || typeof result.version !== 'string' ||
+      typeof result.name !== 'string' || result.removed ||
+      !['document','captions','file'].includes(result.format)) throw new Error('LESSON_RESOURCE_UNAVAILABLE');
+  return result;
+}
+export const lessonService = {read, save, preview, refreshResource};

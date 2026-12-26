@@ -5,7 +5,7 @@ import CryptoKit
 enum LessonError: String, Error {
     case invalid = "LESSON_INVALID", tooLarge = "LESSON_TOO_LARGE", conflict = "LESSON_CONFLICT"
     case target = "LESSON_TARGET_UNAVAILABLE", storage = "LESSON_STORAGE_UNAVAILABLE"
-    case resource = "LESSON_RESOURCE_UNAVAILABLE", preview = "LESSON_PREVIEW_UNAVAILABLE"
+    case resource = "LESSON_RESOURCE_UNAVAILABLE", resourceMissing = "LESSON_RESOURCE_MISSING", resourceChanged = "LESSON_RESOURCE_CHANGED", resourceUnsupported = "LESSON_RESOURCE_UNSUPPORTED", preview = "LESSON_PREVIEW_UNAVAILABLE"
 }
 
 struct LessonIdentity {
@@ -163,5 +163,20 @@ final class LessonStore {
             guard linkedResources.contains(ref) else { throw LessonError.resource }
         }
         return item
+    }
+
+    /// Explicitly authorized recovery. The old resource remains available to
+    /// other lessons and planning, and the notebook chooses the new reference
+    /// in its normal revision-checked save rather than replacing records here.
+    func refreshResource(_ identity: LessonIdentity, ref: ResourceSelection, library: ResourceLibrary) throws -> [String: Any] {
+        do {
+            _ = try previewResource(identity, ref)
+            return try library.refreshLessonText(identity.projectId, ref: ref,
+                                                 scope: ResourceScope(routeId: identity.routeId, nodeId: identity.nodeId))
+        } catch ResourceError.missing {
+            throw LessonError.resourceMissing
+        } catch ResourceError.unavailable {
+            throw LessonError.resource
+        }
     }
 }

@@ -102,21 +102,69 @@ CGImageDestinationAddImage(image,pixels.makeImage()!,nil)
 precondition(CGImageDestinationFinalize(image))
 let invalid=root.appendingPathComponent("binary.dat")
 try Data([0,1,2,3]).write(to:invalid)
-let firstBatch=try store.add(Array(repeating:diagram,count:5),project:project,retaining:[])
+let firstBatch=try store.add(Array(repeating:diagram,count:5),project:project,retaining:[],editor:true)
 let initial=firstBatch["attachments"] as! [[String:String]]
 precondition(initial.count==5)
 let sample=try store.read(initial[0]["id"]!,project:project)
 guard case let .image(_,jpeg)=sample.content else{fatalError("Expected an image snapshot")}
 precondition(jpeg.count>100_000)
 let imageCount=max(9,4*1024*1024/jpeg.base64EncodedString().utf8.count+1)
-let added=try store.add(Array(repeating:diagram,count:imageCount-5)+[note,invalid],project:project,retaining:Set(initial.compactMap{$0["id"]}))
+let added=try store.add(Array(repeating:diagram,count:imageCount-5)+[note,invalid],project:project,retaining:Set(initial.compactMap{$0["id"]}),editor:true)
 let refs=initial+(added["attachments"] as! [[String:String]])
 precondition(refs.count==imageCount+1 && added["skipped"] as? Int==1)
 let attachments=try refs.map { try store.read($0["id"]!,project:project) }
 precondition((try? store.read(attachments[0].id, project:other))==nil)
 precondition((try? store.read("../note.txt", project:project))==nil)
+let noteID=attachments.last!.id
+let library=try ResourceLibrary(runtime:runtime,project:{_ in})
+func resolve(_ batch:[[String:String]],commit:Bool=false)throws->[[String:String]]{
+    try library.editorMaterials(project,routeID:"route",edits:batch,links:[],commit:commit,
+                                attachment:{try store.original($0,project:project)})
+}
+precondition((try? store.original(noteID,project:other))==nil)
+precondition((try? store.original("../note.txt",project:project))==nil)
+let original=try store.original(attachments[0].id,project:project)
+precondition(original.path==diagram.resolvingSymlinksInPath().path)
+let source=["action":"add","kind":"lesson","targetId":"lesson","attachmentId":noteID]
+let proposed=try resolve([source])
+precondition(proposed[0]["name"]=="note.txt" && !proposed[0].values.contains(note.path))
+let catalog=try library.editorCatalog(project,routeID:"route")
+precondition(catalog.isEmpty)
+var imageSource=source
+imageSource["attachmentId"]=attachments[0].id
+let imported=try resolve(resolve([imageSource]),commit:true)[0]
+let imageRef=ResourceSelection(id:imported["id"]!,version:imported["version"]!)
+let rawImage=try library.item(project,ref:imageRef)
+precondition(rawImage.origin==original.path && rawImage.name=="diagram.png" && rawImage.status == .attachment)
+try "Changed after the user previewed the proposal.".write(to:note,atomically:true,encoding:.utf8)
+precondition((try? store.original(noteID,project:project))==nil)
+precondition((try? resolve(proposed,commit:true))==nil)
+let unchanged=try library.editorCatalog(project,routeID:"route")
+precondition(unchanged.count==1)
+let audio=root.appendingPathComponent("sample.wav")
+let pcm=Data(repeating:128,count:8000)
+func little(_ n:Int,_ size:Int)->Data{Data((0..<size).map{UInt8((n >> (8*$0)) & 0xff)})}
+var wav=Data("RIFF".utf8)+little(pcm.count+36,4)+Data("WAVEfmt ".utf8)+little(16,4)
+wav += little(1,2)+little(1,2)+little(8000,4)+little(8000,4)+little(1,2)+little(8,2)
+wav += Data("data".utf8)+little(pcm.count,4)+pcm
+try wav.write(to:audio)
+let keep=Set(refs.compactMap{$0["id"]})
+let intake=try store.add([audio],project:project,retaining:keep)
+precondition(intake["skipped"] as? Int==1)
+let editor=try store.add([audio],project:project,retaining:keep,editor:true)
+let media=(editor["attachments"] as! [[String:String]])[0]
+precondition(media["kind"]=="resource" && media["name"]=="sample.wav" && media.count==3)
+let mediaID=media["id"]!
+if case .resource=try store.read(mediaID,project:project).content {} else { preconditionFailure("Unexpected media content") }
+let mediaEdit=try resolve([source.merging(["attachmentId":mediaID]){_,new in new}])
+let mediaAdded=try resolve(mediaEdit,commit:true)
+precondition(mediaAdded.first?["name"]=="sample.wav")
 try FileManager.default.removeItem(at:diagram)
 try FileManager.default.removeItem(at:note)
+precondition((try? store.original(attachments[0].id,project:project))==nil)
+if case .document(let excerpt)=try store.read(noteID,project:project).content {
+    precondition(excerpt=="Unique example answer 4831.")
+} else { preconditionFailure("Missing chat snapshot") }
 let agents=try AgentManager(runtime:runtime,projectWorkspace:{_ in root})
 for provider in ["codex","claude-code","codebuddy"] {
   for mode in ["accept","limited"] {

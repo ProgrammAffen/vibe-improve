@@ -1,4 +1,4 @@
-import {useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent} from 'react';
+import {useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {Check, ChevronDown} from 'lucide-react';
 import {GameButtonArt} from './GameButton';
@@ -17,6 +17,8 @@ type CommonProps = {
   title?: string;
   placeholder?: string;
   valueLabel?: string;
+  leadingIcon?: ReactNode;
+  minMenuWidth?: number;
   preferredPlacement?: 'above' | 'below';
 };
 type Props = CommonProps & (
@@ -28,7 +30,7 @@ const palette = ['paper', 'ink', 'edge', 'hover', 'selected', 'accent'] as const
 
 export default function GameSelect(props: Props) {
   const {value, options, multiple = false, id, className = '', triggerClassName = '', menuClassName = '',
-    'aria-label': label, 'aria-labelledby': labelledBy, disabled = false, title, placeholder = '', valueLabel, preferredPlacement = 'below'} = props;
+    'aria-label': label, 'aria-labelledby': labelledBy, disabled = false, title, placeholder = '', valueLabel, leadingIcon, minMenuWidth = 0, preferredPlacement = 'below'} = props;
   const generatedId = useId();
   const triggerId = id ?? generatedId;
   const listId = triggerId + '-choices';
@@ -57,7 +59,7 @@ export default function GameSelect(props: Props) {
       const viewportWidth = document.documentElement.clientWidth;
       const viewportHeight = document.documentElement.clientHeight;
       const margin = 10, gap = 5;
-      const width = Math.min(Math.max(rect.width, Math.min(menu.scrollWidth + 2, 320)), viewportWidth - margin * 2);
+      const width = Math.min(Math.max(rect.width, minMenuWidth, Math.min(menu.scrollWidth + 2, 320)), viewportWidth - margin * 2);
       const below = viewportHeight - rect.bottom - margin - gap;
       const above = rect.top - margin - gap;
       const naturalHeight = Math.min(menu.scrollHeight, 280);
@@ -91,7 +93,7 @@ export default function GameSelect(props: Props) {
       window.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('pointerdown', outside, true);
     };
-  }, [expanded, surface, preferredPlacement, options]);
+  }, [expanded, surface, preferredPlacement, minMenuWidth, options]);
 
   useLayoutEffect(() => {
     const row = list.current?.children.item(active);
@@ -149,6 +151,7 @@ export default function GameSelect(props: Props) {
       aria-disabled={disabled || undefined} disabled={disabled} title={title ?? (displayValue || placeholder)}
       onKeyDown={onKeyDown} onBlur={() => setOpen(false)} onClick={event => {event.currentTarget.focus(); if (expanded) setOpen(false); else show();}}>
       <GameButtonArt variant="secondary"/>
+      {leadingIcon && <span className="game-select-leading" aria-hidden="true">{leadingIcon}</span>}
       {!multiple && selected?.icon && <img className="game-select-icon" src={selected.icon} alt=""/>}
       <span className="game-select-value">{displayValue || placeholder}</span><ChevronDown aria-hidden="true"/>
     </button>

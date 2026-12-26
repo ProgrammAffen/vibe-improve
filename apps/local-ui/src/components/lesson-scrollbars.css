@@ -1,0 +1,220 @@
+/* Scroll chrome belongs to the learning workbench, not to the embedded website.
+ * All light and dark roles follow the nine existing terrain palettes. */
+.notebook-page {
+  --nb-scroll-rail: var(--nb-paper);
+  --nb-scroll-thumb: var(--nb-green-dark);
+  --nb-scroll-active: var(--nb-ink);
+  --nb-scroll-size: 10px;
+  --nb-scroll-inset: 2px;
+}
+.notebook-page :is(.notebook-pdf-scroll, .notebook-gallery-thumbs) {
+  --nb-scroll-rail: var(--nb-ground);
+}
+.notebook-page :is(.notebook-plain, .notebook-thread-preview, .notebook-record-body blockquote,
+  .notebook-note-desk blockquote, .notebook-transcript-lines, .lesson-rich-content pre,
+  .notebook-proposal .lesson-rich-editor, .lesson-rich-math-preview) {
+  --nb-scroll-rail: var(--nb-tint);
+}
+.notebook-page .notebook-chat {
+  --nb-scroll-rail: var(--nb-assistant);
+  --nb-scroll-thumb: var(--nb-assistant-muted);
+  --nb-scroll-active: var(--nb-light-ink);
+}
+.notebook-page .notebook-chat :is(.notebook-chat-source, .notebook-chat-source > span) {
+  --nb-scroll-rail: var(--nb-assistant-raised);
+}
+.notebook-page .notebook-chat .lesson-rich-content pre {
+  --nb-scroll-rail: var(--nb-assistant);
+}
+/* The input, model settings and note editor are light paper even inside the dark assistant. */
+.notebook-page .notebook-chat :is(.notebook-composer, .notebook-agent-settings,
+  .lesson-note-sheet) {
+  --nb-scroll-rail: var(--nb-chat-paper);
+  --nb-scroll-thumb: var(--nb-green-dark);
+  --nb-scroll-active: var(--nb-ink);
+}
+.notebook-page .notebook-chat .lesson-note-sheet .lesson-rich-content pre {
+  --nb-scroll-rail: var(--nb-tint);
+}
+/* GameSelect portals outside the notebook DOM, but passes its scoped palette. */
+.notebook-page .game-select-options,
+body:has(.notebook-page) > .game-select-options {
+  --nb-scroll-rail: var(--game-select-paper, #f7e5bf);
+  --nb-scroll-thumb: var(--game-select-accent, #536b3b);
+  --nb-scroll-active: var(--game-select-ink, #49321e);
+  --nb-scroll-size: 10px;
+  --nb-scroll-inset: 2px;
+}
+
+/* Standard controls (Firefox and engines without WebKit pseudoelements). */
+.notebook-page :is(
+  .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+  .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+  .notebook-plain, .notebook-thread-preview, .notebook-citations,
+  .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+  .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+  .notebook-agent-settings, .notebook-chat-error,
+  .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+  .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+  .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+  .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+  .resource-snippet p, .game-select-options
+),
+body:has(.notebook-page) > .game-select-options {
+  scrollbar-width: thin;
+  scrollbar-color: var(--nb-scroll-thumb) var(--nb-scroll-rail);
+}
+
+/* A non-auto scrollbar-width or scrollbar-color takes precedence over the
+ * pseudoelements in engines implementing both APIs. Reset at the same
+ * specificity as the scoped standard rules, not on the global * selector. */
+@supports selector(::-webkit-scrollbar) {
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  ),
+  body:has(.notebook-page) > .game-select-options {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  )::-webkit-scrollbar,
+  body:has(.notebook-page) > .game-select-options::-webkit-scrollbar {
+    /* dialogs.css normally hides modal scrollbars; show these scoped ones. */
+    display: block;
+    width: var(--nb-scroll-size);
+    height: var(--nb-scroll-size);
+    background: var(--nb-scroll-rail);
+  }
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  )::-webkit-scrollbar-track,
+  body:has(.notebook-page) > .game-select-options::-webkit-scrollbar-track,
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  )::-webkit-scrollbar-corner,
+  body:has(.notebook-page) > .game-select-options::-webkit-scrollbar-corner {
+    background: var(--nb-scroll-rail);
+    box-shadow: none;
+    border-radius: 0;
+  }
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  )::-webkit-scrollbar-thumb,
+  body:has(.notebook-page) > .game-select-options::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    border: var(--nb-scroll-inset) solid var(--nb-scroll-rail);
+    border-radius: 8px;
+    background: var(--nb-scroll-thumb);
+    box-shadow: none;
+  }
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  )::-webkit-scrollbar-thumb:hover,
+  body:has(.notebook-page) > .game-select-options::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--nb-scroll-thumb) 70%, var(--nb-scroll-active));
+  }
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  )::-webkit-scrollbar-thumb:active,
+  body:has(.notebook-page) > .game-select-options::-webkit-scrollbar-thumb:active {
+    background: var(--nb-scroll-active);
+  }
+}
+
+/* Keep the system contrast preference and default scrollbar sizing in
+ * forced-colors environments; never disable the UA's forced color handling. */
+@media (forced-colors: active) {
+  .notebook-page :is(
+    .notebook-scroll, .notebook-chat-scroll, .notebook-note-desk,
+    .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
+    .notebook-plain, .notebook-thread-preview, .notebook-citations,
+    .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
+    .notebook-agent-settings, .notebook-chat-error,
+    .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
+    .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
+    .lesson-quiz, .stone-dialog .stone-dialog-inner, textarea,
+    .resource-dialog-content, .resource-dialog .resource-list, .resource-picker-list,
+    .resource-snippet p, .game-select-options
+  ),
+  body:has(.notebook-page) > .game-select-options {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+    --nb-scroll-size: auto !important;
+    --nb-scroll-inset: 1px !important;
+    --nb-scroll-rail: Canvas !important;
+    --nb-scroll-thumb: CanvasText !important;
+    --nb-scroll-active: CanvasText !important;
+  }
+}

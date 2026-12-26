@@ -5,7 +5,7 @@
  *::-webkit-scrollbar{width:10px;height:10px}
  *::-webkit-scrollbar-track{background:var(--scroll-rail);border-radius:8px;box-shadow:inset 1px 0 2px #4d3a2626}
  *::-webkit-scrollbar-thumb{min-height:36px;border:2px solid transparent;border-radius:8px;background:linear-gradient(90deg,var(--scroll-edge),var(--scroll-thumb) 30%,var(--scroll-dark)) padding-box;box-shadow:inset 0 1px 0 #f7edc477}
- *::-webkit-scrollbar-thumb:hover{background:linear-gradient(90deg,#b29a64,#596d45 30%,#394c31) padding-box}
+ *::-webkit-scrollbar-thumb:hover{background:linear-gradient(90deg,#bda36a,#6c7952 30%,#454f38) padding-box}
  *::-webkit-scrollbar-corner{background:transparent}
 }
 @media(forced-colors:active){*{scrollbar-color:auto}}

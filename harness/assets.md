@@ -65,7 +65,7 @@ python3 -B scripts/promote_asset.py --source tmp/review/batch/hamster.png \
 
 ## UI 字体
 
-UI 中英文采用可商用、可随应用分发的黑体，当前选用思源黑体 Source Han Sans CN。获取官方发行文件时核对其随附许可，保存来源、版本/提交、SHA-256 与许可原文；候选文件先放 `tmp/`，经采用后按入库流程登记字体及需随包分发的许可。不修改系统字体，不依赖外部字体 CDN。
+UI 中英文采用可商用、可随应用分发的黑体，当前选用思源黑体 Source Han Sans CN。 学习工作台连续文档正文采用官方发行的更纱黑体 Sarasa UI SC v1.0.44，使用原始 Regular、Bold、Italic、BoldItalic 字体并随包分发 SIL OFL 1.1 许可原文（参见 [官方发行](https://github.com/be5invis/Sarasa-Gothic/releases/tag/v1.0.44) 和 [授权](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE)）；其他界面字体不改变。获取官方发行文件时核对其随附许可，保存来源、版本/提交、SHA-256 与许可原文；候选文件先放 `tmp/`，经采用后按入库流程登记字体及需随包分发的许可。不修改系统字体，不依赖外部字体 CDN。
 
 按钮文字由代码排版，文字本身按按钮几何中心水平、垂直居中。图标独立置于左侧，文本区两侧预留对称空间；中英文按钮文案保持单行，按完整译文安排控件宽度或重排控件组。Vibe Improve 固定立体标题保留字形风格，主页展示尺寸较首版火山主页审阅图放大约 15%，独立于按钮文字。
 

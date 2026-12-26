@@ -54,6 +54,9 @@ final class ResourceBridge {
             guard !choosing else { reply(nil, ResourceError.invalid.rawValue); return }
             let captions = action == "resources.chooseCaptions", folder = action == "resources.chooseFolder"
             let chat = action == "resources.chooseChatFiles"
+            let fileKind = value["fileKind"] as? String
+            let typedLessonFiles = action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "scope", "fileKind"]
+                && fileKind.map { ["pdf", "image", "singleImage", "media"].contains($0) } == true
             let retained: [String]
             if chat {
                 guard Set(value.keys) == ["projectId", "retaining"], let ids = value["retaining"] as? [String],
@@ -63,7 +66,7 @@ final class ResourceBridge {
                 }
                 retained = ids
             } else if Set(value.keys) == (captions ? ["projectId", "ref"] : ["projectId", "scope"])
-                        || action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "draftId"] {
+                        || action == "resources.chooseFiles" && Set(value.keys) == ["projectId", "draftId"] || typedLessonFiles {
                 retained = []
             } else {
                 reply(nil, ResourceError.invalid.rawValue); return
@@ -73,15 +76,22 @@ final class ResourceBridge {
             panel.canChooseFiles = !folder
             panel.canChooseDirectories = folder
             panel.canCreateDirectories = false
-            panel.allowsMultipleSelection = !folder && !captions
+            panel.allowsMultipleSelection = !folder && !captions && fileKind != "singleImage"
             panel.resolvesAliases = false
             if captions {
                 panel.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
                 panel.allowsOtherFileTypes = false
             }
+            if typedLessonFiles {
+                // Validate the selected originals by content, not just the
+                // extension filter; invalid selections receive a named report.
+                if fileKind == "image" || fileKind == "singleImage" {
+                    panel.message = english ? "Choose image files. Unsupported formats will be reported." : "选择图片文件。不支持的格式将在导入时提示。"
+                }
+            }
             if chat {
-                panel.message = english ? "Choose images, PDF, DOCX, or text files."
-                    : "选择图片、PDF、DOCX 或文本文件。"
+                panel.message = english ? "Choose images or documents. In the route editor you can also attach audio and video by name."
+                    : "选择图片或文档。编辑路线时也可添加音视频，智能体只会收到文件名和引用。"
             }
             panel.title = chat ? (english ? "Attach files to chat" : "添加对话附件")
                 : folder ? (english ? "Add a resource folder" : "添加资料文件夹")
@@ -97,7 +107,8 @@ final class ResourceBridge {
                               state["provider"] is String else { throw PlanningAgentError.attachment }
                         let messages = state["messages"] as? [[String: Any]] ?? []
                         let sentIDs = messages.flatMap { $0["attachments"] as? [[String: String]] ?? [] }.compactMap { $0["id"] }
-                        return try chatAttachments.add(urls, project: project, retaining: Set(sentIDs + retained))
+                        return try chatAttachments.add(urls, project: project, retaining: Set(sentIDs + retained),
+                                                       editor:state["step"] as? String == "editor")
                     }
                     if captions {
                         guard let url = urls.first, ["srt", "vtt"].contains(url.pathExtension.lowercased()) else { throw ResourceError.invalid }
@@ -106,7 +117,7 @@ final class ResourceBridge {
                         return NSNull()
                     }
                     return try library.addFiles(project, urls: urls, folder: folder, scope: scope(value["scope"], project: project),
-                                                draftID: value["draftId"].map { try draftID($0) })
+                                                draftID: value["draftId"].map { try draftID($0) }, fileKind: typedLessonFiles ? fileKind : nil)
                 }
             }
         case "resources.openTranscript":
@@ -136,7 +147,11 @@ final class ResourceBridge {
                         } else {
                             opened = self.previews.open(item, location: location)
                         }
-                        reply(opened ? NSNull() : nil, opened ? nil : ResourceError.unavailable.rawValue)
+                        if opened { reply(NSNull(), nil) }
+                        else {
+                            let error: ResourceError = ResourceExtractors.isLocalSourceMissing(item) ? .missing : .unavailable
+                            reply(nil, error.rawValue)
+                        }
                     }
                 } catch { DispatchQueue.main.async { reply(nil, ResourceError.unavailable.rawValue) } }
             }

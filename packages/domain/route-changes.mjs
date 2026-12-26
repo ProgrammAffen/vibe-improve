@@ -47,7 +47,8 @@ export function routeChanges(before, after, locale = 'zh-CN') {
 export function messageEditRoutes(state, message) {
   const edit = message.routeEdit;
   if (!edit) return null;
-  const routes = [state.routeDraft, state.undoRoute, ...(state.history?.past ?? []), ...(state.history?.future ?? [])].filter(Boolean);
+  const routes = [state.routeDraft, state.undoRoute, ...(state.history?.past ?? []), ...(state.history?.future ?? [])]
+    .filter(Boolean).map(({materialEdits: _, ...route}) => route);
   const find = (revision, hash) => routes.find(route => route.id === edit.routeId && (hash ? routeEditHash(route) === hash : route.revision === revision));
   const pending = state.proposal?.baseRevision === edit.requestRevision ? state.proposal : undefined;
   return {before: find(edit.beforeRevision,edit.beforeHash), after: pending?.route ?? find(edit.afterRevision,edit.afterHash),
