@@ -202,7 +202,9 @@ Notebook 第一版补充执行 `tests/lesson-agent.test.mjs`、`tests/lesson-edi
 
 `tests/in-app-browser-policy.test.mjs` 验证地址栏输入、查询与锚点保留，以及本机地址、私网 IP、嵌有凭据的链接或其他协议的拒绝行为。原生合成工作台验收普通链接及新窗口链接进入内置浏览器、后退、`⌘L` 输入网址、关闭窗口后返回原页并保留输入。网页资料卡片和链接块的“打开原件”、规划资料的“查看原文”验收系统默认浏览器接管；未改变普通网页链接的内置导航、智能体授权的受限系统浏览器入口以及本地文档预览。
 
-`tests/inline-lesson-browser.test.mjs` 验证小节网页可见范围裁剪、原生蒙版及命中区域、坐标校验；`tests/lesson-inline-web-geometry.test.mjs` 使用合成界面验证资料下拉仅遮挡相交矩形、菜单外点击交由主视图、关闭后恢复，并保持模态弹窗、滚动和暂停时的裁剪规则。`tests/lesson-preview-service.test.mjs` 使用已有网页和 PDF 的完整资料记录，验证前端仅向桌面预览接口发送资料 ID 和版本，同时校验网页地址和本地预览来源。`tests/lesson-workspace.test.mjs` 验证已关联的小节资料可以在工作台首次保存前预览，取消关联且未加入工作台的资料仍受原权限限制。使用独立 macOS 测试工作台加载实际网站，核对已有资料卡片内显示、滚动切换、弹窗遮挡、折叠以及笔记内容保留。
+`tests/inline-lesson-browser.test.mjs` 验证小节网页可见范围裁剪、原生蒙版及命中区域、坐标校验、选区工具栏在单行及多行文本旁的放置、窄视口图标布局和主题色校验。`tests/lesson-inline-web-geometry.test.mjs` 使用合成界面验证资料下拉仅遮挡相交矩形、菜单外点击交由主视图、关闭后恢复，并保持模态弹窗、滚动和暂停时的裁剪规则。`tests/lesson-preview-service.test.mjs` 使用已有网页和 PDF 的完整资料记录，验证前端仅向桌面预览接口发送资料 ID 和版本，同时校验网页地址和本地预览来源。`tests/lesson-workspace.test.mjs` 验证已关联的小节资料可以在工作台首次保存前预览，取消关联且未加入工作台的资料仍受原权限限制。使用独立 macOS 测试工作台加载实际网站，核对已有资料卡片内显示、滚动切换、弹窗遮挡、折叠以及笔记内容保留。
+
+笔记回归使用 `tests/lesson-note-panel.test.mjs`、`tests/lesson-reader-notes.test.mjs` 和 `tests/lesson-workspace.test.mjs` 覆盖速记与长笔记保存、旧记录、UTF-16 选段、偏移与引用类型校验、时间轴相邻笔记合并。合成小节需检查同时阅读和记录、空白取消、两种类型互转、按资料与摘录查找、保存重开、折叠后回到原文。检查 PDF 跨页、Markdown 重复文本、音视频暂停时间点和多个标记、网页失效锚点及窄窗操作。删除笔记后关联提问应保留，失败的保存不能关闭正在书写的笔记。
 
 网页笔记通过 `tests/lesson-web-notes-frontend.test.mjs` 验证批注事件所属卡片、引用校验、普通笔记格式往返、持久化后确认和保存失败的局部回滚；`tests/lesson-workspace.test.mjs` 验证新旧引用兼容、网页定位字段边界及拒绝危险协议。独立 macOS 工作台使用真实网页完成选段、原文旁添加笔记、保存、折叠和重启恢复，检查持久化记录仅属于对应的资料块。
 

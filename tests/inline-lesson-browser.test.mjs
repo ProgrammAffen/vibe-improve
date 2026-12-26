@@ -86,11 +86,48 @@ precondition(InlineBrowserPlacement(invalid) == nil)
 
 let legacy: [String:Any] = ["id": UUID().uuidString, "language": "en", "notes": [[String:Any]]()]
 precondition(InlinePageAnnotations.Configuration(legacy)?.canQuote == false)
+precondition(InlinePageAnnotations.Configuration(legacy)?.sideNotes == false)
 var quoting = legacy
 quoting["canQuote"] = true
 precondition(InlinePageAnnotations.Configuration(quoting)?.canQuote == true)
+var side = quoting
+side["sideNotes"] = true
+precondition(InlinePageAnnotations.Configuration(side)?.sideNotes == true)
+side["sideNotes"] = NSNumber(value: 1)
+precondition(InlinePageAnnotations.Configuration(side) == nil)
+var themed = quoting
+var colors = ["top": "#42647e", "bottom": "#244562", "accent": "#d9edf8", "ink": "#f8fbff"]
+themed["selectionColors"] = colors
+let configured = InlinePageAnnotations.Configuration(themed)!
+precondition(configured.selectionColors != SelectionColors() && configured.canQuote)
+colors["ink"] = "transparent"
+themed["selectionColors"] = colors
+precondition(InlinePageAnnotations.Configuration(themed) == nil)
 quoting["canQuote"] = NSNumber(value: 1)
 precondition(InlinePageAnnotations.Configuration(quoting) == nil)
+
+// Measure the two native actions as a single toolbar in unflipped AppKit coordinates.
+let selection = CGRect(x: 230, y: 202, width: 140, height: 22)
+let toolbar = InlineSelectionLayout(in: host, selection: [selection], width: 162, canQuote: true)!
+precondition(toolbar.frame.midX == selection.midX && toolbar.frame.minY > selection.maxY && !toolbar.compact)
+let topRight = CGRect(x: 560, y: 376, width: 62, height: 22)
+let nextLine = CGRect(x: 10, y: 350, width: 94, height: 22)
+let wrapped = InlineSelectionLayout(in: host, selection: [topRight, nextLine], width: 182, canQuote: true)!
+precondition(host.contains(wrapped.frame) && wrapped.frame.maxY < nextLine.minY)
+let edge = InlineSelectionLayout(in: host, selection: [topRight], width: 182, canQuote: true)!
+precondition(edge.frame.maxX < host.maxX && edge.frame.maxY < topRight.minY)
+let narrow = CGRect(x: 0, y: 0, width: 115, height: 120)
+let line = CGRect(x: 10, y: 12, width: 70, height: 20)
+let icons = InlineSelectionLayout(in: narrow, selection: [line], width: 182, canQuote: true)!
+precondition(icons.compact && narrow.contains(icons.frame) && !line.intersects(icons.frame))
+let noteOnly = InlineSelectionLayout(in: narrow, selection: [line], width: 90, canQuote: false)!
+precondition(!noteOnly.compact && noteOnly.frame.width == 90)
+let tall = CGRect(x: 12, y: 0, width: 90, height: host.height)
+let beside = InlineSelectionLayout(in: host, selection: [tall], width: 162, canQuote: true)!
+precondition(host.contains(beside.frame) && !beside.frame.intersects(tall))
+precondition(InlineSelectionLayout(in: host, selection: [], width: 162, canQuote: true) == nil)
+precondition(InlineSelectionLayout(in: narrow, selection: [selection], width: 162, canQuote: true) == nil)
+precondition(InlineSelectionLayout(in: line, selection: [line], width: 162, canQuote: true) == nil)
 `);
   const executable = join(run, 'inline-lesson-browser');
   const sources = ['apps/macos/BrowserAddress.swift', 'apps/macos/InlineLessonBrowser.swift', 'apps/macos/InlinePageAnnotations.swift'];

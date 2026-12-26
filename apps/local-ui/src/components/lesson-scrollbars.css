@@ -28,12 +28,12 @@
 }
 /* The input, model settings and note editor are light paper even inside the dark assistant. */
 .notebook-page .notebook-chat :is(.notebook-composer, .notebook-agent-settings,
-  .notebook-side-note blockquote, .notebook-side-note .lesson-rich-editor) {
+  .lesson-note-sheet) {
   --nb-scroll-rail: var(--nb-chat-paper);
   --nb-scroll-thumb: var(--nb-green-dark);
   --nb-scroll-active: var(--nb-ink);
 }
-.notebook-page .notebook-chat .notebook-side-note .lesson-rich-content pre {
+.notebook-page .notebook-chat .lesson-note-sheet .lesson-rich-content pre {
   --nb-scroll-rail: var(--nb-tint);
 }
 /* GameSelect portals outside the notebook DOM, but passes its scoped palette. */
@@ -52,7 +52,7 @@ body:has(.notebook-page) > .game-select-options {
   .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
   .notebook-plain, .notebook-thread-preview, .notebook-citations,
   .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-  .notebook-note-desk blockquote, .notebook-side-note blockquote,
+  .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
   .notebook-agent-settings, .notebook-chat-error,
   .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
   .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -74,7 +74,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -91,7 +91,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -111,7 +111,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -125,7 +125,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -143,7 +143,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -163,7 +163,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -179,7 +179,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,
@@ -200,7 +200,7 @@ body:has(.notebook-page) > .game-select-options {
     .notebook-pdf-scroll, .notebook-transcript-lines, .notebook-gallery-thumbs,
     .notebook-plain, .notebook-thread-preview, .notebook-citations,
     .notebook-record-body blockquote, .notebook-chat-source, .notebook-chat-source > span,
-    .notebook-note-desk blockquote, .notebook-side-note blockquote,
+    .notebook-note-desk blockquote, .lesson-note-origin blockquote, .lesson-note-sheet, .lesson-notes, .lesson-notes-results,
     .notebook-agent-settings, .notebook-chat-error,
     .notebook-proposal .lesson-rich-editor, .lesson-rich-content pre,
     .lesson-rich-math[data-type="block-math"], .lesson-rich-math-preview,

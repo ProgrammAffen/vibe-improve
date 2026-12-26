@@ -11,7 +11,7 @@ const requiredSurfaces = [
   '.notebook-pdf-scroll', '.notebook-transcript-lines', '.notebook-gallery-thumbs',
   '.notebook-plain', '.notebook-thread-preview', '.notebook-citations',
   '.notebook-record-body blockquote', '.notebook-chat-source', '.notebook-chat-source > span',
-  '.notebook-side-note blockquote', '.notebook-note-desk blockquote', '.notebook-chat-error',
+  '.lesson-note-origin blockquote', '.lesson-note-sheet', '.lesson-notes', '.lesson-notes-results', '.notebook-note-desk blockquote', '.notebook-chat-error',
   '.notebook-agent-settings', '.notebook-proposal .lesson-rich-editor', '.lesson-rich-content pre',
   '.lesson-rich-math[data-type="block-math"]', '.lesson-rich-math-preview',
   '.lesson-quiz', '.stone-dialog .stone-dialog-inner', 'textarea',

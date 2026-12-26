@@ -25,7 +25,6 @@ import {
   PanelRightOpen,
   Images,
   FileText,
-  Gem,
   LoaderCircle,
   MessageCircle,
   Paperclip,
@@ -57,7 +56,6 @@ import {
   resourceKey,
   resourceMessage,
   resourceService,
-  timecode,
   useResourceBindings,
   useResourceList,
   type ResourceItem,
@@ -77,6 +75,9 @@ import {
 } from "../lesson-editor";
 import LessonResource, {LessonGallery} from "../lesson/LessonResource";
 import {isLessonImageResource} from "../lesson/lesson-text-preview";
+import LessonNotes, {type NoteEntry, type NoteEdit} from "../lesson/LessonNotes";
+import {noteExcerpt, noteName, noteStyle, sourceLabel} from "../lesson/note-display";
+import {selectedSource, locateSource} from "../lesson/note-range";
 import LessonQuiz from "../lesson/LessonQuiz";
 import LessonWebPage from "../lesson/LessonWebPage";
 import { useLessonWorkspace } from "../lesson/useLessonWorkspace";
@@ -92,6 +93,8 @@ import type {
   LessonBlock,
   LessonIdentity,
   LessonMessage,
+  LessonNoteTools,
+  NoteStyle,
   LessonRecord,
   LessonSource,
 } from "../lesson/types";
@@ -108,6 +111,7 @@ import {useFollowScroll} from "./useFollowScroll";
 import {guardLessonBackspace, registerLessonLeaveGuard} from "../lesson/leave-guard";
 import "./notebook-behavior.css";
 import "./lesson-scrollbars.css";
+import "../lesson/lesson-notes.css";
 
 type Props = {
   chapter: RouteChapter;
@@ -129,36 +133,6 @@ const blank = (): JSONContent => ({
   type: "doc",
   content: [{ type: "paragraph" }],
 });
-const noteExcerpt = (value: JSONContent | undefined, limit=160): string => {
-  let text='';
-  function visit(node:JSONContent) {
-    if(text.length>limit)return;
-    if(node.text!==undefined)text+=node.text.slice(0,limit+1-text.length);
-    else if(node.type==='inlineMath'||node.type==='blockMath')text+=String(node.attrs?.latex??'').slice(0,limit+1-text.length);
-    else if(node.type==='hardBreak')text+=' ';
-    else {if(text&&['paragraph','heading','listItem','blockquote'].includes(node.type??''))text+=' ';for(const child of node.content??[])visit(child);}
-  }
-  if(value)visit(value);
-  const result=text.replace(/\s+/g,' ').trim();
-  return result.length>limit?result.slice(0,limit)+'…':result;
-};
-const sourceLabel = (source: LessonSource | undefined, language: Language) =>
-  !source
-    ? ""
-    : [
-        source.web ? translate(language, "网页摘录", "Page quote") : "",
-        source.page
-          ? language === "en"
-            ? `p. ${source.page}`
-            : `第 ${source.page} 页`
-          : "",
-        source.startMs === undefined
-          ? ""
-          : timecode(source.startMs) +
-            (source.endMs === undefined ? "" : `–${timecode(source.endMs)}`),
-      ]
-        .filter(Boolean)
-        .join(" · ");
 function Reply({ text, language }: { text: string; language: Language }) {
   const value = useMemo(() => markdownDocument(text), [text]);
   return <RichEditor value={value} language={language} readOnly />;
@@ -222,6 +196,12 @@ export default function NotebookLesson({
   const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
   const [noteFocus, setNoteFocus] = useState<{blockId:string;recordId:string} | null>(null);
   const [noteFullScreen,setNoteFullScreen]=useState(false);
+  const [paperEditor, setPaperEditor] = useState<Editor|null>(null);
+  const [pendingNote, setPendingNote] = useState<{blockId:string; record:LessonRecord}>();
+  const [noteTarget, setNoteTarget] = useState<LessonNoteTools['target'] & {blockId:string}>();
+  const locateRequest = useRef(0);
+  const noteSources = useRef(new Map<string, () => LessonSource | undefined>());
+  const writingId = useRef<string | undefined>(undefined);
   type DraftContext = {selection: typeof selection; noteFocus: typeof noteFocus};
   type QuestionDraft = DraftContext & {text:string; quote:{blockId:string;source:LessonSource}|null; attachments:string[]};
   const context:DraftContext = {selection,noteFocus};
@@ -340,9 +320,25 @@ export default function NotebookLesson({
     return ()=>{remove();ime.current.reset();if(input.current===field)input.current=null;};
   },[]);
   const focusedBlock = current?.blocks.find(block => block.id === focusBlockId);
-  const focusedNote = current?.blocks.find(block => block.id === noteFocus?.blockId)?.records.find(record => record.id === noteFocus?.recordId);
-  const sideNote = !!(focusedBlock && focusedNote && noteFocus && !noteFullScreen);
   const records = current?.blocks.flatMap(block => block.records.map(record => ({block, record}))) ?? [];
+  const notes = records.filter(({record}) => record.kind === "note");
+  const focusedEntry = notes.find(({block,record}) => block.id === noteFocus?.blockId && record.id === noteFocus.recordId);
+  const focusedNote = focusedEntry?.record;
+  const pendingBlock = current?.blocks.find(block => block.id === pendingNote?.blockId);
+  const activeNote = pendingBlock && pendingNote ? {block: pendingBlock, record: pendingNote.record} : focusedEntry;
+  const paperNote = noteFullScreen ? activeNote : undefined;
+  writingId.current = activeNote?.record.id;
+  const onLocate = useCallback((request:number, found:boolean) => {
+    if (locateRequest.current !== request) return;
+    setNoteTarget(undefined);
+    if (!found) setNotice(translate(language, "未能定位原文，摘录和笔记已保留。", "Source position unavailable. Your quote and note are retained."));
+  }, [language]);
+  useEffect(() => {
+    if (!noteTarget) return;
+    if (writingId.current !== noteTarget.recordId) {setNoteTarget(undefined); return;}
+    const timeout = window.setTimeout(() => onLocate(noteTarget.request, false), 15_000);
+    return () => window.clearTimeout(timeout);
+  }, [noteTarget, activeNote?.record.id, onLocate]);
   const removalIds=removeId && current ? lessonBlockRemovalIds(current.blocks,removeId) : new Set<string>();
   const removalHasRecords=records.some(({block})=>removalIds.has(block.id));
   const removalHasDrafts=Object.values(drafts).some(draft=>
@@ -553,36 +549,37 @@ export default function NotebookLesson({
     source?: LessonSource,
     content?: JSONContent,
     noteId?: string,
+    noteStyle: NoteStyle = content || !source ? "long" : "quick",
   ) {
     const record: LessonRecord = {
       id: uid(),
       kind,
       title:
         kind === "note"
-          ? t("新笔记", "New note")
+          ? ""
           : t("新的提问", "New question"),
       collapsed: true,
       messages: [],
-      ...(kind === "note" ? { content: content ?? blank() } : {}),
+      ...(kind === "note" ? { noteStyle, content: content ?? blank() } : {}),
       ...(source ? { source } : {}),
       ...(kind === "question" && noteId ? {noteId} : {}),
     };
-    changeBlock(blockId, (block) => ({
-      ...block,
-      records: [...block.records, record],
-    }));
+    // A new writer is ephemeral until the first edit. Opening it is not a save.
+    const draft = kind === "note" && !content;
+    setPendingNote(draft ? {blockId, record} : undefined);
+    if (!draft) changeBlock(blockId, block => ({...block, records: [...block.records, record]}));
     if (kind === "question") {
       setChatTab("chat"); setChatHidden(false);
       setSelection({ blockId, recordId: record.id });
-      if(!noteId)setNoteFocus(null);
+      if(!noteId){setNoteFocus(null);setNoteFullScreen(false);}
       setChatError("");
       requestAnimationFrame(()=>input.current?.focus());
     } else {
-      setNoteFocus({blockId, recordId: record.id});
+      setNoteFocus(draft ? null : {blockId, recordId: record.id});
       setNoteFullScreen(false);
       setSelection(null);
       setChatHidden(false);
-      setChatTab(focusBlockId?"notes":"chat");
+      setChatTab("notes");
     }
     return record.id;
   }
@@ -618,12 +615,13 @@ export default function NotebookLesson({
   function annotationsFor(block: LessonBlock): WebAnnotations {
     return {records: block.records, commit: (action, note) => commitWebNote(block.id, action, note)};
   }
-  function cite(blockId: string, source: LessonSource) {
+  function cite(blockId: string, source: LessonSource, aboutNote = false) {
     setChatHidden(false);
     setChatTab("chat");
-    const targetSelection=selection?.blockId===blockId?selection:null;
+    const targetSelection=selection?.blockId===blockId && (aboutNote || !activeRecord?.noteId) ? selection : null;
+    if (!aboutNote) {setNoteFocus(null); setNoteFullScreen(false); setPendingNote(undefined);}
     if(selection!==targetSelection)setSelection(targetSelection);
-    changeDraft({quote:{blockId,source:{...source,quote:source.quote.slice(0,10_000)}}},{selection:targetSelection,noteFocus});
+    changeDraft({quote:{blockId,source:{...source,quote:source.quote.slice(0,10_000)}}},{selection:targetSelection,noteFocus:aboutNote ? noteFocus : null});
     requestAnimationFrame(()=>input.current?.focus());
   }
   async function switchProvider(provider: ProviderId) {
@@ -893,6 +891,7 @@ export default function NotebookLesson({
     remember();
     store.update(value=>({...value,blocks:removeLessonBlocks(value.blocks,ids)}));
     if(selection&&ids.has(selection.blockId))setSelection(null);
+    if(pendingNote&&ids.has(pendingNote.blockId))setPendingNote(undefined);
     if(noteFocus&&ids.has(noteFocus.blockId)){setNoteFocus(null);setNoteFullScreen(false);}
     if(focusBlockId&&ids.has(focusBlockId))setFocusBlockId(null);
     if(ids.has(editorBlock)){setEditorBlock("");setActiveEditor(null);}
@@ -1074,23 +1073,129 @@ export default function NotebookLesson({
   function toggleReader(blockId: string) {
     if (focusBlockId === blockId) {
       setFocusBlockId(null);
-      if (sideNote) {setNoteFocus(null);setActiveEditor(null);}
       requestAnimationFrame(() => {if (readingScroll.current) readingScroll.current.scrollTop = readingPosition.current;});
     } else {
       readingPosition.current = readingScroll.current?.scrollTop ?? 0;
-      setFocusBlockId(blockId); setNoteFocus(null); setActiveEditor(null);
+      setFocusBlockId(blockId); setActiveEditor(null);
       requestAnimationFrame(() => {if (readingScroll.current) readingScroll.current.scrollTop = 0;});
     }
   }
   function openNote(blockId:string, recordId:string) {
-    setNoteFocus({blockId,recordId}); setNoteFullScreen(false);
+    setPendingNote(undefined); setNoteFocus({blockId,recordId}); setNoteFullScreen(false);
     const thread=current?.blocks.find(block=>block.id===blockId)?.records.filter(record=>record.noteId===recordId).at(-1);
-    setSelection(thread?{blockId,recordId:thread.id}:null); setChatTab(focusBlockId?"notes":"chat"); setChatHidden(false);
+    setSelection(thread?{blockId,recordId:thread.id}:null); setChatTab("notes"); setChatHidden(false);
   }
-  function addNote(blockId:string) {
-    const source = quote?.blockId === blockId ? quote.source : undefined;
-    newRecord(blockId, "note", source);
-    if (source) setQuote(null);
+  function addNote(blockId:string, style:NoteStyle = "quick") {
+    const reference = quote?.blockId === blockId ? quote.source : undefined;
+    const prose = blockId === editorBlock && activeEditor && !activeEditor.isDestroyed ? activeEditor.view.dom : undefined;
+    const captured = noteSources.current.get(blockId)?.();
+    const source = reference ?? captured ?? (prose ? selectedSource(prose) : undefined);
+    if (current?.blocks.some(block => block.id === blockId && block.collapsed)) {
+      changeBlock(blockId, block => ({...block, collapsed:false}));
+    }
+    newRecord(blockId, "note", source, undefined, undefined, style);
+    if (reference) setQuote(null);
+  }
+  function noteAboutText() {
+    const owner = current?.blocks.find(block => block.id === editorBlock) ?? current?.blocks[0];
+    if (!owner) return;
+    const editor = activeEditor && !activeEditor.isDestroyed ? activeEditor : null;
+    const text = editor ? selectedEditorText(editor) : "";
+    const source = editor ? selectedSource(editor.view.dom) ?? (text ? {quote:text} : undefined) : undefined;
+    newRecord(owner.id,"note",source);
+  }
+  function createFromIndex(style:NoteStyle) {
+    const scroll = readingScroll.current;
+    let visibleBlock: string | undefined;
+    if (style === 'quick' && scroll && !focusBlockId && !quote) {
+      const viewport = scroll.getBoundingClientRect();
+      let mostVisible = 0;
+      for (const unit of scroll.querySelectorAll<HTMLElement>('[data-lesson-block-id]')) {
+        const rect = unit.getBoundingClientRect();
+        const height = Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top);
+        if (height > mostVisible) {mostVisible = height; visibleBlock = unit.dataset.lessonBlockId;}
+      }
+    }
+    const owner = focusBlockId ?? quote?.blockId ?? visibleBlock ?? activeBlock?.id ?? conversationBlock();
+    if (owner) addNote(owner, style);
+  }
+  function writeNote(change:NoteEdit) {
+    if (!activeNote) return;
+    const {block,record} = activeNote;
+    if (pendingNote && change.noteStyle) {
+      setPendingNote({blockId:block.id, record:{...record,...change}});
+      return;
+    }
+    if (pendingNote) {
+      // Two input events may run before React commits the first render.
+      changeBlock(block.id, item => ({...item, records:item.records.some(value => value.id === record.id)
+        ? item.records.map(value => value.id === record.id ? {...value,...change} : value)
+        : [...item.records, {...record,...change}]}));
+      setPendingNote(undefined);
+      setNoteFocus({blockId:block.id,recordId:record.id});
+    } else changeRecord(block.id,record.id,item => ({...item,noteStyle:noteStyle(item),...change}));
+  }
+  function closeNote() {
+    setPendingNote(undefined); setNoteFocus(null); setNoteFullScreen(false);
+    if (activeRecord?.noteId) setSelection(null);
+  }
+  async function finishNote() {
+    const id = activeNote?.record.id;
+    const saved = await store.flush();
+    if (alive.current && writingId.current === id) {
+      if (saved) closeNote();
+      else setNotice(t("保存失败，笔记草稿已保留，请重试。","Save failed. Your edits are retained. Please retry."));
+    }
+  }
+  const canDeleteNote = !!focusedNote && !working &&
+    !Object.values(drafts).some(draft => draft.noteFocus?.recordId === focusedNote.id && hasDraft(draft));
+  function deleteNote() {
+    if (!focusedEntry || !canDeleteNote) return;
+    const {block, record} = focusedEntry;
+    changeBlock(block.id, item => ({...item, records:item.records
+      .filter(value => value.id !== record.id)
+      .map(value => {
+        if (value.noteId !== record.id) return value;
+        const {noteId, ...question} = value;
+        return question;
+      })}));
+    closeNote();
+    void store.flush();
+  }
+  function locateNote({block,record}: NoteEntry) {
+    const {source} = record;
+    const owner = block.galleryId ? current?.blocks.find(item => item.galleryId === block.galleryId) ?? block : block;
+    const request = ++locateRequest.current;
+    setNoteTarget(undefined);
+    if (owner.collapsed) changeBlock(owner.id, item => ({...item,collapsed:false}));
+    if (focusBlockId && focusBlockId !== owner.id) setFocusBlockId(null);
+    requestAnimationFrame(() => {
+      if (request !== locateRequest.current || !alive.current || writingId.current !== record.id) return;
+      const region = readingScroll.current?.querySelector<HTMLElement>('[data-lesson-block-id="' + CSS.escape(owner.id) + '"]');
+      if (!region) {onLocate(request, false); return;}
+      if (!focusBlockId || focusBlockId !== owner.id) region.scrollIntoView({block:'start', inline:'nearest'});
+      if (!source || block.galleryId || (!source.quote && !source.page && source.startMs === undefined)) return;
+      if (block.kind === 'text' && source.quote) {
+        const prose = region.querySelector<HTMLElement>('.continuous-prose .lesson-rich-content');
+        onLocate(request, !!prose && locateSource(prose, source));
+      } else if (block.kind === 'resource' || block.kind === 'link') {
+        setNoteTarget({blockId:block.id, recordId:record.id, source, request});
+      }
+    });
+  }
+  function noteToolsFor(block:LessonBlock): LessonNoteTools {
+    const saved = block.records.filter(item => item.kind === 'note');
+    return {
+      records: pendingNote?.blockId === block.id ? [...saved,pendingNote.record] : saved,
+      bindSource: capture => {
+        if (capture) noteSources.current.set(block.id,capture);
+        else noteSources.current.delete(block.id);
+      },
+      onCreate: source => newRecord(block.id, "note", source),
+      onOpen: id => {if (id !== pendingNote?.record.id) openNote(block.id,id); else {setChatTab("notes");setChatHidden(false);}},
+      target: noteTarget?.blockId === block.id ? noteTarget : undefined,
+      onLocate,
+    };
   }
   function submitQuestion() {
     if (noteFocus && focusedNote) void send("rewrite", {blockId: noteFocus.blockId, record: focusedNote});
@@ -1120,7 +1225,7 @@ export default function NotebookLesson({
           onClick={() => changeRecord(block.id, record.id, item => ({...item, collapsed:!item.collapsed}))}>
           {record.collapsed ? <ChevronRight/> : <ChevronDown/>}
           {record.kind === "note" ? <StickyNote/> : <MessageCircle/>}
-          <span className="notebook-record-label"><strong>{record.title}</strong>{record.collapsed && record.kind==='note' && noteExcerpt(record.content,140) && <small>{noteExcerpt(record.content,140)}</small>}</span>
+          <span className="notebook-record-label"><strong>{record.title || (record.kind==="note" ? t("笔记","Note") : "")}</strong>{record.collapsed && record.kind==='note' && noteExcerpt(record.content,140) && <small>{noteExcerpt(record.content,140)}</small>}</span>
           <small className="notebook-record-location">{[sourceLabel(record.source, language),record.kind === "question" ? `${Math.ceil(record.messages.length / 2)}${t(" 轮"," turns")}` : ''].filter(Boolean).join(' · ')}</small>
         </button>
         {!record.collapsed && <div className="notebook-record-body">
@@ -1134,7 +1239,7 @@ export default function NotebookLesson({
               <span className="notebook-message-meta"><MessageIdentity message={message} language={language} pendingProvider={plan?.provider}/></span>
               <Reply text={message.text || (message.status==="pending"?t("正在回答…","Responding…"):t("回复未完成","Incomplete reply"))} language={language}/>
             </div>)}</div>
-            <button className="notebook-inline-action" onClick={()=>{setNoteFocus(record.noteId?{blockId:block.id,recordId:record.noteId}:null);setSelection({blockId:block.id,recordId:record.id});setChatTab("chat");setChatHidden(false);requestAnimationFrame(()=>input.current?.focus());}}>{t("继续追问","Follow up")}</button>
+            <button className="notebook-inline-action" onClick={()=>{setPendingNote(undefined);setNoteFullScreen(false);setNoteFocus(record.noteId?{blockId:block.id,recordId:record.noteId}:null);setSelection({blockId:block.id,recordId:record.id});setChatTab("chat");setChatHidden(false);requestAnimationFrame(()=>input.current?.focus());}}>{t("继续追问","Follow up")}</button>
           </>}
         </div>}
       </section>)}
@@ -1183,22 +1288,22 @@ export default function NotebookLesson({
         {block.kind==="math"&&<RichEditor value={{type:"doc",content:[{type:"blockMath",attrs:{latex:block.latex??""}},{type:"paragraph"}]}} language={language}
           onChange={value=>changeBlock(block.id,item=>({...item,latex:value.content?.find(part=>part.type==="blockMath")?.attrs?.latex??""}))} onFocus={editor=>focusEditor(block.id,editor)}/>}
         {isGallery?<LessonGallery identity={identity} items={galleryItems} language={language} workspaceRevision={current.revision} expanded={expanded} onQuote={(source,image)=>cite(group.find(value=>value.resource&&resourceKey(value.resource)===resourceKey(image))?.id??block.id,source)}/>
-          :block.kind==="resource" ? item?<LessonResource key={resourceKey(item)} identity={identity} item={item} language={language} workspaceRevision={current.revision} onQuote={source=>cite(block.id,source)} webAnnotations={annotationsFor(block)} expanded={expanded}
+          :block.kind==="resource" ? item?<LessonResource key={resourceKey(item)} identity={identity} item={item} language={language} workspaceRevision={current.revision} onQuote={source=>cite(block.id,source)} webAnnotations={annotationsFor(block)} noteTools={noteToolsFor(block)} expanded={expanded}
               onRefreshSource={()=>updateResourceSource(block.id,item)} refreshDisabled={blocked||working||quizWorking}/>
             :<p className="notebook-muted">{t("资料原件暂不可用，已有笔记和问答仍保留。","The original is unavailable. Notes and questions are retained.")}</p>:null}
-        {block.kind==="link"&&block.url&&<LessonWebPage url={block.url} title={block.title} language={language} annotations={annotationsFor(block)} expanded={expanded} onQuote={source=>cite(block.id,source)}/>}
+        {block.kind==="link"&&block.url&&<LessonWebPage url={block.url} title={block.title} language={language} annotations={annotationsFor(block)} noteTools={noteToolsFor(block)} expanded={expanded} onQuote={source=>cite(block.id,source)}/>}
       </div>}
       {isGallery ? group.map(value=><div key={value.id}>{renderRecords(value)}</div>) : renderRecords(block)}
       <footer className="notebook-cell-footer">
         <button onClick={()=>askAbout(block,group)}><MessageCircle/>{t("提问","Ask")}</button>
-        <button onClick={()=>addNote(quote?.blockId && group.some(value=>value.id===quote.blockId)?quote.blockId:block.id)}><StickyNote/>{t("记笔记","Add note")}</button>
+        <button onClick={()=>addNote(quote?.blockId && group.some(value=>value.id===quote.blockId)?quote.blockId:block.id)} onMouseDown={event=>event.preventDefault()}><StickyNote/>{t("记笔记","Add note")}</button>
         {block.collapsed&&!expanded&&<small>{t("内容已收起","Content folded")}</small>}
       </footer>
     </article>;
   }
   const provider=PROVIDERS.find(value=>value.id===plan?.provider);
   const contextBlock=noteFocus&&focusedNote?current?.blocks.find(block=>block.id===noteFocus.blockId):activeBlock??(quote&&current?.blocks.find(block=>block.id===quote.blockId))??focusedBlock;
-  const contextTitle=noteFocus&&focusedNote?focusedNote.title:contextBlock?(contextBlock.title||t('本节正文','Lesson text')):t('本节学习','This lesson');
+  const contextTitle=noteFocus&&focusedNote?noteName(focusedNote,language):contextBlock?(contextBlock.title||t('本节正文','Lesson text')):t('本节学习','This lesson');
   return (
     <section className="lesson-page notebook-page" data-lesson-theme={theme}>
       <header className="notebook-header">
@@ -1244,10 +1349,10 @@ export default function NotebookLesson({
         </div>
       </header>
       <div className="notebook-layout" data-chat-hidden={chatHidden||undefined} data-quiz-open={quizOpen||undefined} data-resizing={resizing||undefined} inert={interactionLocked} aria-busy={interactionLocked} style={{"--nb-chat-width":chatWidth===undefined?undefined:`${chatWidth}%`,"--nb-chat-height":`${chatHeight}%`} as CSSProperties}>
-        <section className="notebook-paper" aria-label={t("学习文档","Study document")} data-inline-web-paused={dragging || resizing || noteFocus && !sideNote || quizOpen ? "true" : undefined}>
+        <section className="notebook-paper" aria-label={t("学习文档","Study document")} data-inline-web-paused={dragging || resizing || paperNote || quizOpen ? "true" : undefined}>
           {quizOpen && current && <LessonQuiz node={node} language={language} agentOptions={options} workspace={current} current={()=>store.current.current} update={store.update} flush={store.flush} onBack={()=>setQuizOpen(false)} onBusyChange={setQuizWorking}/>}
-          <div className="notebook-toolbar" hidden={quizOpen || !!focusBlockId && (!noteFocus || sideNote)}>
-            {!noteFocus&&<GameSelect className="notebook-insert-control" value="" valueLabel={t("插入资料","Insert")} leadingIcon={<Plus/>} minMenuWidth={174} aria-label={t("插入资料","Insert material")} title={t("插入资料","Insert material")} disabled={blocked} options={[
+          <div className="notebook-toolbar" hidden={quizOpen || !!focusBlockId && !paperNote}>
+            {!paperNote&&<GameSelect className="notebook-insert-control" value="" valueLabel={t("插入资料","Insert")} leadingIcon={<Plus/>} minMenuWidth={174} aria-label={t("插入资料","Insert material")} title={t("插入资料","Insert material")} disabled={blocked} options={[
               {value:"image",label:t("图片","Image"),disabled:!list.enabled},
               {value:"gallery",label:t("多幅图片","Multiple images"),disabled:!list.enabled},
               {value:"file",label:t("本地文件","Local files"),disabled:!list.enabled},
@@ -1256,15 +1361,15 @@ export default function NotebookLesson({
               {value:"code",label:t("代码块","Code block")},
             ]} onChange={beginInsert}/>}
             <RichEditorToolbar
-              editor={activeEditor?.isDestroyed ? null : activeEditor}
+              editor={paperNote ? paperEditor : activeEditor?.isDestroyed ? null : activeEditor}
               language={language}
-              onInsertFormula={!noteFocus && !blocked ? () => beginInsert('formula') : undefined}
-              onInsertCode={!noteFocus && !blocked ? () => beginInsert('code') : undefined}
-              onQuote={(text) => cite(editorBlock, { quote: text })}
+              onInsertFormula={!paperNote && !blocked ? () => beginInsert('formula') : undefined}
+              onInsertCode={!paperNote && !blocked ? () => beginInsert('code') : undefined}
+              onQuote={text => cite(paperNote?.block.id ?? editorBlock, {quote: text}, !!paperNote)}
             />
-            {!noteFocus&&<button aria-label={t("将正文记为笔记","Add a note about the text")} title={t("将正文记为笔记","Add a note about the text")} className="notebook-inline-action" disabled={!current?.blocks.length||working} onMouseDown={event=>event.preventDefault()} onClick={()=>{const owner=current?.blocks.find(block=>block.id===editorBlock)??current?.blocks[0];if(owner){const text=activeEditor&&!activeEditor.isDestroyed?selectedEditorText(activeEditor):"";newRecord(owner.id,"note",text?{quote:text}:undefined);}}}><StickyNote/></button>}
-            {!noteFocus&&list.enabled&&<button type="button" title={t("管理本节资料","Manage lesson materials")} aria-label={t("管理本节资料","Manage lesson materials")} className="notebook-inline-action" disabled={blocked} onMouseDown={event=>event.preventDefault()} onClick={manageMaterials}><FolderOpen/></button>}
-            {!noteFocus&&<button title={t("导出全部 Markdown","Export all Markdown")} aria-label={t("导出全部 Markdown","Export all Markdown")} className="notebook-inline-action" disabled={!current} onClick={()=>void exportMarkdown()}><Download/></button>}
+            {!paperNote&&<button aria-label={t("将正文记为笔记","Add a note about the text")} title={t("将正文记为笔记","Add a note about the text")} className="notebook-inline-action" disabled={!current?.blocks.length||working} onMouseDown={event=>event.preventDefault()} onClick={noteAboutText}><StickyNote/></button>}
+            {!paperNote&&list.enabled&&<button type="button" title={t("管理本节资料","Manage lesson materials")} aria-label={t("管理本节资料","Manage lesson materials")} className="notebook-inline-action" disabled={blocked} onMouseDown={event=>event.preventDefault()} onClick={manageMaterials}><FolderOpen/></button>}
+            {!paperNote&&<button title={t("导出全部 Markdown","Export all Markdown")} aria-label={t("导出全部 Markdown","Export all Markdown")} className="notebook-inline-action" disabled={!current} onClick={()=>void exportMarkdown()}><Download/></button>}
             {chatHidden&&<button className="notebook-inline-action" title={t("展开助手","Show assistant")} aria-label={t("展开助手","Show assistant")} onClick={()=>setChatHidden(false)}><PanelRightOpen/></button>}
             <button
               className="notebook-inline-action"
@@ -1276,19 +1381,31 @@ export default function NotebookLesson({
               <Undo2 />
             </button>
           </div>
-          {noteFocus&&focusedNote&&!sideNote&&!quizOpen&&<div className="notebook-note-desk">
-            <header><button className="notebook-inline-action" onClick={()=>{if(focusBlockId && noteFullScreen){setNoteFullScreen(false);setChatTab("notes");}else{setNoteFocus(null);setActiveEditor(null);}}}><ArrowLeft/>{t("返回文档","Back to document")}</button>
-              <span>{t("笔记","Note")}</span><button className="notebook-inline-action" disabled={working} onClick={()=>void send("rewrite",{blockId:noteFocus.blockId,record:focusedNote})}><Sparkles/>{t("请 AI 整理","Ask AI to polish")}</button></header>
-            {focusedNote.source&&<blockquote>{sourceLabel(focusedNote.source,language)} {focusedNote.source.quote}</blockquote>}
-            <input className="notebook-note-main-title" name="note-title" autoComplete="off" maxLength={500} value={focusedNote.title} aria-label={t("笔记标题","Note title")} onChange={event=>changeRecord(noteFocus.blockId,noteFocus.recordId,value=>({...value,title:event.target.value}))}/>
-            <RichEditor key={focusedNote.id} value={focusedNote.content??blank()} language={language} onChange={content=>changeRecord(noteFocus.blockId,noteFocus.recordId,value=>({...value,content}))} onReady={editor=>{if(editor)focusEditor(noteFocus.blockId,editor);}} onFocus={editor=>focusEditor(noteFocus.blockId,editor)} onQuote={text=>cite(noteFocus.blockId,{quote:text})}/>
+          {paperNote && !quizOpen && <div className="notebook-note-desk">
+            <header>
+              <button className="notebook-inline-action" onClick={()=>{setNoteFullScreen(false);setChatTab("notes");setChatHidden(false);}}>
+                <ArrowLeft/>{t("返回文档","Back to document")}
+              </button>
+              <span>{t("笔记","Note")}</span>
+              <button className="notebook-inline-action" disabled={working || !focusedEntry}
+                onClick={()=>{if(focusedEntry)void send("rewrite",{blockId:focusedEntry.block.id,record:focusedEntry.record});}}>
+                <Sparkles/>{t("请 AI 整理","Ask AI to polish")}
+              </button>
+            </header>
+            {paperNote.record.source && <blockquote>{sourceLabel(paperNote.record.source,language)} {paperNote.record.source.quote}</blockquote>}
+            <input className="notebook-note-main-title" placeholder={t("笔记标题", "Note title")} name="note-title"
+              autoComplete="off" maxLength={500} value={paperNote.record.title} aria-label={t("笔记标题","Note title")}
+              onChange={event=>writeNote({title:event.target.value})}/>
+            <RichEditor key={paperNote.record.id} value={paperNote.record.content??blank()} language={language}
+              onChange={content=>writeNote({content})} onReady={setPaperEditor}
+              onQuote={text=>cite(paperNote.block.id,{quote:text},true)}/>
           </div>}
-          <div className={`notebook-scroll${focusBlockId?" notebook-scroll--focus":""}`} ref={readingScroll} hidden={quizOpen||!!noteFocus&&!sideNote}>
+          <div className={`notebook-scroll${focusBlockId?" notebook-scroll--focus":""}`} ref={readingScroll} hidden={quizOpen||!!paperNote}>
             {focusedBlock&&<header className="notebook-reader-nav">
               <div className="notebook-reader-crumb"><button className="notebook-inline-action" onClick={()=>toggleReader(focusedBlock.id)}><ArrowLeft/>{t("返回文档","Back to document")}</button><ChevronRight/><span>{materialType(focusedBlock,focusedBlock.resource&&resourceMap.get(resourceKey(focusedBlock.resource))).label}</span></div>
               <div className="notebook-reader-title"><h2 title={focusedBlock.title}>{focusedBlock.title||t('资料','Material')}</h2><div>
                 <button className="notebook-inline-action" onClick={()=>askAbout(focusedBlock,focusedBlock.galleryId?current?.blocks.filter(block=>block.galleryId===focusedBlock.galleryId):[])}><MessageCircle/>{t('提问','Ask')}</button>
-                <button className="notebook-inline-action" onClick={()=>addNote(quote?.blockId && current?.blocks.some(block=>block.id===quote.blockId && (block.id===focusedBlock.id || block.galleryId && block.galleryId===focusedBlock.galleryId))?quote.blockId:focusedBlock.id)}><StickyNote/>{t("记笔记","Add note")}</button>
+                <button className="notebook-inline-action" onMouseDown={event=>event.preventDefault()} onClick={()=>addNote(quote?.blockId && current?.blocks.some(block=>block.id===quote.blockId && (block.id===focusedBlock.id || block.galleryId && block.galleryId===focusedBlock.galleryId))?quote.blockId:focusedBlock.id)}><StickyNote/>{t("记笔记","Add note")}</button>
                 {chatHidden&&<button className="notebook-inline-action" title={t("展开助手","Show assistant")} aria-label={t("展开助手","Show assistant")} onClick={()=>setChatHidden(false)}><PanelRightOpen/></button>}
               </div></div>
             </header>}
@@ -1348,29 +1465,25 @@ export default function NotebookLesson({
           aria-label={t("智能体对话", "Agent conversation")}
         >
           <header className="notebook-chat-heading">
-            <div className="notebook-assistant-title"><Gem aria-hidden="true"/>{t("学习助手","Study assistant")}</div>
+            <div className="notebook-assistant-title">{t("学习助手","Study assistant")}</div>
             <button title={t("智能体设置","Agent settings")} aria-label={t("智能体设置","Agent settings")} {...settingsTrigger("header")}><Settings2/></button>
             <button title={t("收起助手","Hide assistant")} aria-label={t("收起助手","Hide assistant")} onClick={()=>setChatHidden(true)}><PanelRightClose/></button>
           </header>
           <div className="notebook-chat-tabs" role="tablist" aria-label={t("助手视图","Assistant view")}
-              onKeyDown={event=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;event.preventDefault();const next=event.key==="Home"?"chat":event.key==="End"?"notes":chatTab==="chat"?"notes":"chat";setChatTab(next);document.getElementById(tabId+"-"+next)?.focus();}}>
+              onKeyDown={event=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;event.preventDefault();const next=event.key==="Home"?"chat":event.key==="End"?"notes":chatTab==="chat"?"notes":"chat";if(next==="notes")setNoteFullScreen(false);setChatTab(next);document.getElementById(tabId+"-"+next)?.focus();}}>
               <button id={tabId+"-chat"} role="tab" aria-controls={tabId+"-panel-chat"} tabIndex={chatTab==="chat"?0:-1} aria-selected={chatTab==="chat"} onClick={()=>setChatTab("chat")}><MessageCircle/>{t("对话","Chat")}</button>
-              <button id={tabId+"-notes"} role="tab" aria-controls={tabId+"-panel-notes"} tabIndex={chatTab==="notes"?0:-1} aria-selected={chatTab==="notes"} onClick={()=>setChatTab("notes")}><StickyNote/>{t("笔记","Notes")} <small>{records.filter(value=>value.record.kind==="note").length}</small></button>
+              <button id={tabId+"-notes"} role="tab" aria-controls={tabId+"-panel-notes"} tabIndex={chatTab==="notes"?0:-1} aria-selected={chatTab==="notes"} onClick={()=>{setNoteFullScreen(false);setChatTab("notes");}}><StickyNote/>{t("笔记","Notes")} <small>{notes.length}</small></button>
           </div>
           <div className="notebook-chat-panel" role="tabpanel" id={tabId+"-panel-"+chatTab} aria-labelledby={tabId+"-"+chatTab}>
-          {chatTab==="notes" ? sideNote&&noteFocus&&focusedNote ? <div className="notebook-chat-scroll notebook-side-note">
-            <div className="notebook-side-note-actions">
-              <button className="notebook-inline-action" onClick={()=>{setNoteFocus(null);setActiveEditor(null);}}><ArrowLeft/>{t("笔记列表","All notes")}</button>
-              <button className="notebook-inline-action" onClick={()=>{setNoteFullScreen(true);setChatTab("chat");}} aria-label={t("放大编辑笔记","Expand note editor")}><Maximize2/></button>
-            </div>
-            {focusedNote.source&&<blockquote>{sourceLabel(focusedNote.source,language)} {focusedNote.source.quote}</blockquote>}
-            <input className="notebook-note-title" name="note-title" autoComplete="off" value={focusedNote.title} maxLength={500} aria-label={t("笔记标题","Note title")} onChange={event=>changeRecord(noteFocus.blockId,noteFocus.recordId,value=>({...value,title:event.target.value}))}/>
-            <RichEditor key={focusedNote.id} value={focusedNote.content??blank()} language={language} onChange={content=>changeRecord(noteFocus.blockId,noteFocus.recordId,value=>({...value,content}))} onFocus={editor=>focusEditor(noteFocus.blockId,editor)} onQuote={text=>cite(noteFocus.blockId,{quote:text})}/>
-            <button className="notebook-inline-action" disabled={working} onClick={()=>void send("rewrite",{blockId:noteFocus.blockId,record:focusedNote})}><StickyNote/>{t("请 AI 整理","Ask AI to polish")}</button>
-          </div> : <><div className="notebook-chat-context"><strong>{t('本节笔记','Lesson notes')}</strong><button disabled={!current} onClick={()=>{const id=focusBlockId??conversationBlock();if(id)addNote(id);}}><Plus/>{t('新增笔记','New note')}</button></div><div className="notebook-chat-scroll notebook-note-index">
-            {records.filter(({record})=>record.kind==="note").map(({block,record})=><button key={record.id} className="notebook-note-index-row" onClick={()=>openNote(block.id,record.id)}><span className="notebook-context-icon"><StickyNote aria-hidden="true"/></span><span className="notebook-note-index-label"><strong>{record.title}</strong><small>{block.title||t("正文","Document")} {sourceLabel(record.source,language)}</small>{noteExcerpt(record.content)&&<p>{noteExcerpt(record.content)}</p>}</span><ChevronRight/></button>)}
-            {!records.some(value=>value.record.kind==='note')&&<p className="notebook-empty-label">{t('暂无笔记','No notes yet')}</p>}
-          </div></> : <>
+          {chatTab==="notes" ? <LessonNotes language={language} notes={notes} active={activeNote} draft={!!pendingNote}
+            status={saveText} disabled={blocked} canDelete={canDeleteNote} canAsk={!working}
+            onCreate={createFromIndex} onOpen={entry=>{openNote(entry.block.id,entry.record.id);locateNote(entry);}}
+            onEdit={writeNote} onBack={closeNote} onDelete={deleteNote}
+            onDone={finishNote}
+            onLocate={()=>{if(activeNote)locateNote(activeNote);}}
+            onExpand={()=>{setNoteFullScreen(true);setChatTab("chat");}}
+            onPolish={()=>{if(focusedEntry)void send("rewrite",{blockId:focusedEntry.block.id,record:focusedEntry.record});}}
+            onQuote={text=>{if(activeNote)cite(activeNote.block.id,{quote:text},true);}}/> : <>
           <div className="notebook-chat-context">
             <div className="notebook-context-main">
               <span className="notebook-context-icon" aria-hidden="true">{noteFocus?<StickyNote/>:contextBlock?.kind==='resource'||contextBlock?.kind==='link'?<Paperclip/>:<MessageCircle/>}</span>
@@ -1382,7 +1495,7 @@ export default function NotebookLesson({
             </div>
             <button disabled={working||!current||importing} onClick={()=>{const id=noteFocus?.blockId??focusBlockId??activeBlock?.id??quote?.blockId??conversationBlock();if(id)newRecord(id,"question",undefined,undefined,noteFocus?.blockId===id?noteFocus.recordId:undefined);}}><Plus/>{t("新提问","New question")}</button>
           </div>
-          {otherDrafts.length>0&&<div className="notebook-draft-list"><label htmlFor={tabId+"-drafts"}>{t("未发送草稿","Unsent drafts")} ({otherDrafts.length})</label><GameSelect id={tabId+"-drafts"} value="" valueLabel={t("切换草稿","Switch draft")} aria-label={t("切换到未发送草稿","Switch to unsent draft")} options={otherDrafts.map(([key,value])=>({value:key,label:value.text.trim().slice(0,70)||t('含引用或文件的草稿','Draft with references or files')}))} onChange={key=>{const value=drafts[key];if(!value)return;setSelection(value.selection);setNoteFocus(value.noteFocus);setChatTab("chat");setChatHidden(false);requestAnimationFrame(()=>input.current?.focus());}}/></div>}
+          {otherDrafts.length>0&&<div className="notebook-draft-list"><label htmlFor={tabId+"-drafts"}>{t("未发送草稿","Unsent drafts")} ({otherDrafts.length})</label><GameSelect id={tabId+"-drafts"} value="" valueLabel={t("切换草稿","Switch draft")} aria-label={t("切换到未发送草稿","Switch to unsent draft")} options={otherDrafts.map(([key,value])=>({value:key,label:value.text.trim().slice(0,70)||t('含引用或文件的草稿','Draft with references or files')}))} onChange={key=>{const value=drafts[key];if(!value)return;setPendingNote(undefined);setNoteFullScreen(false);setSelection(value.selection);setNoteFocus(value.noteFocus);setChatTab("chat");setChatHidden(false);requestAnimationFrame(()=>input.current?.focus());}}/></div>}
           <div className="notebook-chat-scroll" ref={chatScroll} onScroll={scroll.onScroll} role="log" aria-label={t('学习对话记录','Lesson conversation')} aria-live="off">
             <div ref={scroll.contentRef} className="notebook-chat-content">
             {(activeRecord?.messages.length??0)>messageLimit&&<button className="notebook-inline-action notebook-earlier" onClick={()=>{const element=chatScroll.current;const oldHeight=element?.scrollHeight??0,oldTop=element?.scrollTop??0;setMessageLimit(value=>value+30);requestAnimationFrame(()=>{if(element)element.scrollTop=oldTop+element.scrollHeight-oldHeight;});}}>{t("查看更早的消息","Earlier messages")} ({(activeRecord?.messages.length??0)-messageLimit})</button>}
@@ -1437,8 +1550,8 @@ export default function NotebookLesson({
                         );
                         setNotice(
                           t(
-                            "已存为资料下方的笔记。",
-                            "Saved as a note beneath the source.",
+                            "已添加到本节笔记。",
+                            "Added to lesson notes.",
                           ),
                         );
                       }}

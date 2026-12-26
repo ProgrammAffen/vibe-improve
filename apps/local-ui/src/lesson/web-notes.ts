@@ -37,6 +37,18 @@ export function readWebQuoteRequest(raw: unknown, id: string): LessonSource | un
   return webSelectionSource(raw.anchor);
 }
 
+export function readWebSideNoteRequest(raw: unknown, id: string, notes: readonly WebNote[]):
+  {action: 'createNote'; source: LessonSource} | {action: 'openNote'; recordId: string} | undefined {
+  if (!raw || typeof raw !== 'object' || !('id' in raw) || raw.id !== id || !('action' in raw)) return;
+  if (raw.action === 'createNote' && 'anchor' in raw) {
+    const source = webSelectionSource(raw.anchor);
+    if (source) return {action: 'createNote', source};
+  } else if (raw.action === 'openNote' && 'recordId' in raw && typeof raw.recordId === 'string'
+      && notes.some(note => note.id === raw.recordId)) {
+    return {action: 'openNote', recordId: raw.recordId};
+  }
+}
+
 export function readWebNoteRequest(detail: unknown, id: string): {requestId: string; action: WebNoteAction; note: WebNote} | undefined {
   if (!detail || typeof detail !== 'object' || !('id' in detail) || detail.id !== id
     || !('requestId' in detail) || typeof detail.requestId !== 'string'
@@ -60,11 +72,12 @@ export function readWebNoteRequest(detail: unknown, id: string): {requestId: str
   };
 }
 
-export function webNotes(records: readonly LessonRecord[]): WebNote[] {
+export function webNotes(records: readonly LessonRecord[], anchorsOnly = false): WebNote[] {
   return records.flatMap(record => {
     const source = record.source;
     if (record.kind !== 'note' || !source?.web) return [];
-    const text = record.content ? documentMarkdown(record.content) : '';
+    // Only the legacy native editor needs a copy of the note body.
+    const text = !anchorsOnly && record.content ? documentMarkdown(record.content) : '';
     if (text.length > 100_000) return [];
     return [{id: record.id, anchor: {...source.web, quote: source.quote}, text}];
   });

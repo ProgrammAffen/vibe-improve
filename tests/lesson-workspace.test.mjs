@@ -429,3 +429,41 @@ print("PASS")
     assert.equal(result.stdout.trim(), 'PASS');
   }
 });
+
+test('quick and long notes round-trip without changing the original page, quote, or time anchor', () => {
+  const doc = document();
+  const records = doc.blocks[1].records;
+  const note = {id:'page-note', kind:'note', title:'', collapsed:true, noteStyle:'quick',
+    content:doc.blocks[0].content, messages:[], source:{page:2, quote:'A note', textOffset:0}};
+  records.push(note, {id:'media-note', kind:'note', title:'总结', noteStyle:'long', collapsed:true, messages:[], source:{quote:'', startMs:0}});
+  records[0].noteId = note.id;
+  const saved = nextLessonWorkspace(emptyLessonWorkspace(identity), identity, 0, doc);
+  const edited = structuredClone(saved);
+  edited.blocks[1].records[1].noteStyle = 'long';
+  const reopened = recoverLessonWorkspace(nextLessonWorkspace(saved, identity, 1, edited), identity);
+  assert.deepEqual(reopened.blocks[1].records[1], {...note, noteStyle:'long'});
+  assert.deepEqual(reopened.blocks[1].records[2], records[2]);
+  assert.equal(reopened.blocks[1].records[0].noteId, note.id);
+  delete note.noteStyle;
+  delete note.source.textOffset;
+  assert.deepEqual(validateLessonWorkspace(doc).blocks[1].records[1], note);
+});
+
+test('invalid note styles and mismatched text anchors are rejected before saving', () => {
+  const doc = document();
+  const question = doc.blocks[1].records[0];
+  question.noteStyle = 'quick';
+  assert.throws(() => validateLessonWorkspace(doc));
+  delete question.noteStyle;
+  const note = {id:'note', kind:'note', title:'', collapsed:true, noteStyle:'other', messages:[]};
+  doc.blocks[0].records.push(note);
+  assert.throws(() => validateLessonWorkspace(doc));
+  note.noteStyle = 'quick';
+  for (const invalid of [
+    {textOffset:-1}, {textOffset:1.5}, {textOffset:1_000_000_000}, {quote:'  '},
+    {startMs:300}, {web:{url:'https://example.org',prefix:'',suffix:''}},
+  ]) {
+    note.source = {quote:'A note', textOffset:3, ...invalid};
+    assert.throws(() => validateLessonWorkspace(doc));
+  }
+});

@@ -214,6 +214,11 @@ final class InlineLessonBrowserController {
 
     func beginAnnotation(_ id: String) -> Bool { pages[id]?.annotations.begin() ?? false }
 
+    func locateAnnotation(_ id: String, recordId: String, completion: @escaping (Bool) -> Void) {
+        guard let page = pages[id] else { completion(false); return }
+        page.annotations.locate(recordId, completion: completion)
+    }
+
     func resolveAnnotation(_ value: [String: Any]) -> Bool {
         guard Set(value.keys) == ["id", "requestId", "ok"], let id = value["id"] as? String,
               let requestId = value["requestId"] as? String,

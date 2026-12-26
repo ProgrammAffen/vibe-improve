@@ -8,16 +8,26 @@ export type {LessonSource} from '../../../../packages/domain/lesson-workspace.mj
 import type {LessonSource} from '../../../../packages/domain/lesson-workspace.mjs';
 export type {LessonMessage} from '../../../../packages/domain/lesson-workspace.mjs';
 import type {LessonMessage} from '../../../../packages/domain/lesson-workspace.mjs';
+export type NoteStyle = 'quick' | 'long';
 export type LessonRecord = {
   id: string;
   kind: 'note' | 'question';
   noteId?: string;
+  noteStyle?: NoteStyle;
   title: string;
   content?: JSONContent;
   source?: LessonSource;
   references?: {blockId: string; source: LessonSource}[];
   messages: LessonMessage[];
   collapsed: boolean;
+};
+export type LessonNoteTools = {
+  records: readonly LessonRecord[];
+  bindSource?: (capture: (() => LessonSource | undefined) | undefined) => void;
+  onCreate: (source: LessonSource) => void;
+  onOpen: (recordId: string) => void;
+  target?: {recordId: string; source: LessonSource; request: number};
+  onLocate: (request: number, found: boolean) => void;
 };
 export type LessonBlock = {
   id: string;

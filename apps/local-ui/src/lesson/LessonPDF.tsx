@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Quote, ZoomIn, ZoomOut } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Quote, StickyNote, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -10,7 +10,9 @@ import {
 import pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { translate, type Language } from '../i18n';
-import type { LessonSource } from './types';
+import type { LessonNoteTools, LessonSource } from './types';
+import TextNoteTools from './TextNoteTools';
+import { selectedSource } from './note-range';
 import { ReaderSizeButton, selectedText, type ReaderFocusProps } from './LessonReaderTools';
 import './lesson-readers.css';
 
@@ -21,6 +23,7 @@ export default function LessonPDF({
   url,
   language,
   onQuote,
+  noteTools,
   expanded,
   onExpand,
   onReadFailure,
@@ -28,6 +31,7 @@ export default function LessonPDF({
   url: string;
   language: Language;
   onQuote: (source: LessonSource) => void;
+  noteTools?: LessonNoteTools;
   onReadFailure?: () => void;
 }) {
   const t = (zh: string, en: string) => translate(language, zh, en);
@@ -87,6 +91,7 @@ export default function LessonPDF({
     const scroll = pane.current,
       paper = sheet.current;
     if (!pdf || !scroll || !paper || width <= 0) return;
+    setReadyPage(0);
     let active = true,
       paint: RenderTask | undefined,
       overlay: TextLayer | undefined;
@@ -146,12 +151,32 @@ export default function LessonPDF({
       return;
     }
     lastQuote.current = '';
+    if (next !== page) setFailed(false);
     setPage(next);
     setField(String(next));
   }
+  useEffect(() => {
+    if (!noteTools?.target) return;
+    const {request, source} = noteTools.target;
+    const next = source.page;
+    if (pdf && next && next !== page && Number.isInteger(next) && next <= pdf.numPages && next > 0) {
+      changePage(next);
+    } else if (failed || (pdf && next !== page)) {
+      noteTools.onLocate(request, !failed && next === undefined && !source.quote);
+    }
+  }, [noteTools, page, pdf, failed]);
   function rememberSelection() {
     lastQuote.current = selectedText(sheet.current);
   }
+  const bindSource = noteTools?.bindSource;
+  const pageSource = useCallback(() => {
+    if (failed || readyPage !== page || !sheet.current) return;
+    return {page, quote: '', ...selectedSource(sheet.current)};
+  }, [failed, page, readyPage]);
+  useEffect(() => {
+    bindSource?.(pageSource);
+    return () => bindSource?.(undefined);
+  }, [bindSource, pageSource]);
   return (
     <div className="notebook-pdf notebook-reader-pdf" data-expanded={!!expanded}>
       <div className="notebook-source-tools notebook-reader-tools">
@@ -219,6 +244,16 @@ export default function LessonPDF({
           <Quote />
           {t('引用本页', 'Quote page')}
         </button>
+        {noteTools && <button type="button" className="notebook-page-note"
+          disabled={!pdf || failed || readyPage !== page}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => {
+            const source = pageSource();
+            if (source) noteTools.onCreate(source);
+          }}>
+          <StickyNote aria-hidden="true"/>
+          {t('记本页', 'Page note')}
+        </button>}
         <ReaderSizeButton {...{ language, expanded, onExpand }} />
       </div>
       {failed && (
@@ -234,8 +269,12 @@ export default function LessonPDF({
           {t('正在打开 PDF…', 'Opening PDF…')}
         </p>
       )}
-      <div className="notebook-pdf-scroll" ref={pane} onPointerUp={rememberSelection} onKeyUp={rememberSelection}>
-        <div className="notebook-pdf-page" hidden={failed} ref={sheet} />
+      <div className="notebook-reader-anchor">
+        <div className="notebook-pdf-scroll" ref={pane} onPointerUp={rememberSelection} onKeyUp={rememberSelection}>
+          <div className="notebook-pdf-page" hidden={failed} ref={sheet} />
+        </div>
+        {noteTools && !failed && readyPage === page &&
+          <TextNoteTools container={sheet} {...{pane, page, language, noteTools, onQuote}}/>}
       </div>
     </div>
   );

@@ -265,7 +265,7 @@ test('both formula entries use the caret or append to a material-only document o
   const rich = await src('lesson-editor/RichEditor.tsx');
   const ui = await src('components/NotebookLesson.tsx');
   const toolbar = await src('lesson-editor/RichEditorToolbar.tsx');
-  assert.match(ui, /onInsertFormula=\{!noteFocus && !blocked \? \(\) => beginInsert\('formula'\)/);
+  assert.match(ui, /onInsertFormula=\{!paperNote && !blocked \? \(\) => beginInsert\('formula'\)/);
   assert.match(toolbar, /id: 'formula'.*run: onInsertFormula/);
   const opening = canvas.slice(canvas.indexOf('openFormula() {'), canvas.indexOf('function appendFormula'));
   assert.match(opening,/openMathEditor\(previous\);[\s\S]*?TextSelection\.atEnd\(editor\.state\.doc\)[\s\S]*?openMathEditor\(editor\);[\s\S]*?setAppendingFormula\(true\)/);

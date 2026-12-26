@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, LoaderCircle, Quote, RefreshCw, ScrollText } from 'lucide-react';
 import { lessonService, type LessonPreview } from './service';
-import type { LessonIdentity, LessonSource } from './types';
+import type { LessonIdentity, LessonNoteTools, LessonSource } from './types';
 import { resourceService, resourceLocation, resourceMessage, isResourceMissing, timecode, type ResourceItem, type ResourceSegment } from '../resources/service';
 import { translate, type Language } from '../i18n';
 import LessonWebPage from './LessonWebPage';
 import LessonPDF from './LessonPDF';
+import MediaNoteTools from './MediaNoteTools';
+import TextNoteTools from './TextNoteTools';
 import { ReaderSizeButton, selectedText, type ReaderFocusProps } from './LessonReaderTools';
 import type { WebAnnotations } from './web-notes';
 import { useReaderVisibility } from './useReaderVisibility';
@@ -22,6 +24,7 @@ type ResourceProps = ReaderFocusProps & {
   onQuote: (source: LessonSource) => void;
   workspaceRevision?: number;
   webAnnotations?: WebAnnotations;
+  noteTools?: LessonNoteTools;
   onRefreshSource?: () => Promise<void>;
   refreshDisabled?: boolean;
 };
@@ -43,13 +46,14 @@ function ResourcePreview({
   onQuote,
   workspaceRevision = 0,
   webAnnotations,
+  noteTools,
   expanded,
   onExpand,
   onRefreshSource,
   refreshDisabled,
 }: ResourceProps) {
   const t = (zh: string, en: string) => translate(language, zh, en);
-  const {ref: readerRef, visited, activate} = useReaderVisibility(expanded);
+  const {ref: readerRef, visited, activate} = useReaderVisibility(expanded || !!noteTools?.target);
   const [preview, setPreview] = useState<LessonPreview>();
   const currentPreviewURL=useRef<string|undefined>(undefined);
   currentPreviewURL.current=preview?.url;
@@ -176,6 +180,12 @@ function ResourcePreview({
   };
   const isPDF = kind === 'pdf',
     isWeb = kind === 'web';
+  useEffect(() => {
+    if (!noteTools?.target) return;
+    const {request, source} = noteTools.target;
+    if (failed || (plain && !plain.text)) noteTools.onLocate(request, false);
+    else if (kind === 'image') noteTools.onLocate(request, !source.quote && source.page === undefined && source.startMs === undefined);
+  }, [failed, plain, kind, noteTools]);
   return (
     <div ref={readerRef} onFocusCapture={activate} className="notebook-resource-preview" data-expanded={!!expanded}>
       {!preview && !failed && (
@@ -186,7 +196,7 @@ function ResourcePreview({
         </div>
       )}
       {preview && isPDF && previewError!=='missing' && (
-        <LessonPDF key={preview.url} url={preview.url} {...{ language, onQuote, expanded, onExpand }} onReadFailure={()=>onPreviewLoadFailure(false)} />
+        <LessonPDF key={preview.url} url={preview.url} {...{ language, onQuote, expanded, onExpand, noteTools }} onReadFailure={()=>onPreviewLoadFailure(false)} />
       )}
       {preview && isWeb && (
         <LessonWebPage
@@ -195,6 +205,7 @@ function ResourcePreview({
           language={language}
           showOpenOriginal={false}
           annotations={webAnnotations}
+          noteTools={noteTools}
           onQuote={onQuote}
           expanded={expanded}
           onExpand={onExpand}
@@ -229,10 +240,14 @@ function ResourcePreview({
         />
       )}
       {plain && <>
-        {plain.text ? <pre className="notebook-plain" data-source-code={!/\.(txt|text|md|markdown|csv|tsv|srt|vtt)$/i.test(item.name)||undefined} ref={copy}>{plain.text}</pre>:
+        {plain.text ? <div className="notebook-reader-anchor">
+          <pre className="notebook-plain" data-source-code={!/\.(txt|text|md|markdown|csv|tsv|srt|vtt)$/i.test(item.name)||undefined} ref={copy}>{plain.text}</pre>
+          {noteTools && <TextNoteTools container={copy} pane={copy} {...{language, noteTools, onQuote}}/>}
+        </div> :
           <p className="notebook-muted">{t('空文本文件','Empty text file')}</p>}
         {plain.truncated&&<p className="notebook-muted">{t('文件较大，此处仅预览前 4 MB。可打开原件查看完整内容。','This large file shows the first 4 MB. Open the original for the full content.')}</p>}
       </>}
+      {isMedia && !failed && noteTools && <MediaNoteTools {...{media, noteTools, language}}/>}
       {isMedia && (
         <div className="notebook-source-tools notebook-reader-tools">
           <button

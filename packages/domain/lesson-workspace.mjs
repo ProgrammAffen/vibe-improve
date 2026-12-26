@@ -88,7 +88,11 @@ function editor(value, depth = 0, budget = {nodes: 0}, insideCode = false) {
   }
 }
 function source(value) {
-  keys(value, ['quote'], ['page', 'startMs', 'endMs', 'web']); string(value.quote, 10_000);
+  keys(value, ['quote'], ['page', 'textOffset', 'startMs', 'endMs', 'web']); string(value.quote, 10_000);
+  if (value.textOffset !== undefined) {
+    integer(value.textOffset);
+    if (!value.quote.trim() || value.startMs !== undefined || value.web !== undefined) fail();
+  }
   if (value.page !== undefined) {integer(value.page, 1_000_000); if (value.page < 1) fail();}
   if (value.startMs !== undefined) integer(value.startMs);
   if (value.endMs !== undefined) {integer(value.endMs); if (value.startMs === undefined || value.endMs < value.startMs) fail();}
@@ -127,9 +131,10 @@ export function validateLessonWorkspace(input, identity) {
     if (!Array.isArray(block.records) || (records += block.records.length) > 2000) fail('LESSON_TOO_LARGE');
     const notes = new Set(block.records.filter(record => record?.kind === 'note').map(record => record.id));
     for (const record of block.records) {
-      keys(record, ['id', 'kind', 'title', 'messages', 'collapsed'], ['content', 'source', 'references', 'noteId']);
+      keys(record, ['id', 'kind', 'title', 'messages', 'collapsed'], ['content', 'source', 'references', 'noteId', 'noteStyle']);
       unique(record.id); boolean(record.collapsed); string(record.title, 500);
       if (!['note', 'question'].includes(record.kind)) fail();
+      if (record.noteStyle !== undefined && (record.kind !== 'note' || !['quick', 'long'].includes(record.noteStyle))) fail();
       if (record.noteId !== undefined && (record.kind !== 'question' || !notes.has(record.noteId))) fail();
       if (record.content !== undefined) editor(record.content);
       if (record.source !== undefined) source(record.source);

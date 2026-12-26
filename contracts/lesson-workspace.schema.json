@@ -163,6 +163,11 @@
           "minimum": 1,
           "maximum": 999999
         },
+        "textOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        },
         "startMs": {
           "type": "integer",
           "minimum": 0,
@@ -185,6 +190,13 @@
         }
       },
       "allOf": [
+        {
+          "if": {"required": ["textOffset"]},
+          "then": {
+            "properties": {"quote": {"pattern": "\\S"}},
+            "not": {"anyOf": [{"required": ["startMs"]}, {"required": ["web"]}]}
+          }
+        },
         {
           "if": {"required": ["web"]},
           "then": {
@@ -256,6 +268,7 @@
             "question"
           ]
         },
+        "noteStyle": {"enum": ["quick", "long"]},
         "noteId": {
           "$ref": "#/$defs/identifier"
         },
@@ -300,6 +313,9 @@
           "type": "boolean"
         }
       },
+      "allOf": [
+        {"if": {"required": ["noteStyle"]}, "then": {"properties": {"kind": {"const": "note"}}}}
+      ],
       "if": {"required": ["noteId"]},
       "then": {
         "properties": {"kind": {"const": "question"}}
